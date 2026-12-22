@@ -19,9 +19,32 @@ import (
 )
 
 var profiles = map[int]map[string]any{
-	101: {"name": "Thrall", "class": 1, "race": 2, "isTank": true},
-	102: {"name": "Lyra", "class": 5, "race": 1, "isHealer": true},
-	103: {"name": "Zed", "class": 4, "race": 5, "isDps": true},
+	101: {"name": "Thrall", "class": 1, "race": 2, "gender": 0, "level": 80, "isTank": true},
+	102: {"name": "Lyra", "class": 5, "race": 1, "gender": 1, "level": 80, "isHealer": true},
+	103: {"name": "Zed", "class": 4, "race": 5, "gender": 0, "level": 80, "isDps": true},
+}
+
+// states are canned bot.query.state answers: Lyra carries water, nobody else does.
+var states = map[int]map[string]any{
+	101: {"level": 80, "health": 32000, "maxHealth": 32000, "gold": 420,
+		"equipped": []any{map[string]any{"name": "Gorehowl", "quality": 4}},
+		"bags":     []any{map[string]any{"name": "Healing Potion", "count": 4, "quality": 1}},
+		"members":  members},
+	102: {"level": 80, "health": 18000, "maxHealth": 18000, "gold": 80,
+		"equipped": []any{map[string]any{"name": "Staff of Purity", "quality": 4}},
+		"bags":     []any{map[string]any{"name": "Conjured Mana Water", "count": 20, "quality": 1}, map[string]any{"name": "Linen Bandage", "count": 12, "quality": 1}},
+		"members":  members},
+	103: {"level": 80, "health": 22000, "maxHealth": 22000, "gold": 5,
+		"equipped": []any{map[string]any{"name": "Shadowmourne Dagger", "quality": 4}},
+		"bags":     []any{map[string]any{"name": "Instant Poison", "count": 20, "quality": 1}},
+		"members":  members},
+}
+
+var members = []any{
+	map[string]any{"name": "Andy", "class": 8, "level": 80, "role": "dps"},
+	map[string]any{"name": "Thrall", "class": 1, "level": 80, "role": "tank"},
+	map[string]any{"name": "Lyra", "class": 5, "level": 80, "role": "healer"},
+	map[string]any{"name": "Zed", "class": 4, "level": 80, "role": "dps"},
 }
 
 func main() {
@@ -59,6 +82,10 @@ func main() {
 				p, _ := m["params"].(map[string]any)
 				guid := int(p["botGuid"].(float64))
 				send(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": profiles[guid]})
+			case "bot.query.state":
+				p, _ := m["params"].(map[string]any)
+				guid := int(p["botGuid"].(float64))
+				send(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": states[guid]})
 			case "bot.say":
 				p, _ := m["params"].(map[string]any)
 				name := profiles[int(p["botGuid"].(float64))]["name"]

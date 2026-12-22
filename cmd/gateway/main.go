@@ -29,6 +29,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -78,6 +79,15 @@ func main() {
 	llmClient.ExtraBody = cfg.LLM.ExtraBody
 	ag := agent.New(llmClient, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)
 	ag.SetAmbientReplyProbability(cfg.Bot.AmbientReplyProbability)
+	ag.StateTTL = time.Duration(cfg.Bot.StateRefreshSeconds) * time.Second
+	ag.Prompt = agent.PromptOptions{Extra: cfg.Prompt.Extra, PerBot: cfg.Prompt.Bots}
+	if cfg.Prompt.ExtraFile != "" {
+		data, err := os.ReadFile(cfg.Prompt.ExtraFile)
+		if err != nil {
+			log.Fatalf("reading prompt.extra_file: %v", err)
+		}
+		ag.Prompt.Extra = strings.TrimSpace(ag.Prompt.Extra + "\n\n" + string(data))
+	}
 	ag.HistoryLines = cfg.Bot.PartyHistoryLines
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 

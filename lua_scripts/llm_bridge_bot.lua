@@ -27,7 +27,88 @@
                      -- back to the last whisperer) or "party"
       gateway -> AC  RpcRegisterHandler("bot.query.profile", {botGuid})
                      -- returns {class, race, name, isTank, isHealer, isDps}
-      gateway -> AC  RpcRegisterHandler("bot.list_active", {})
+      gateway -> AC  -- bot.query.state: the bot's own review of its condition, gear, bags and
+-- party, fetched by the gateway at the start of a session so the model speaks
+-- from facts instead of inventing inventory. Every read is pcall-guarded:
+-- a missing method must drop one field, not fail the whole reply.
+local function safe(fn, default)
+    local ok, v = pcall(fn)
+    if ok and v ~= nil then
+        return v
+    end
+    return default
+end
+
+local function itemInfo(item)
+    return {
+        name = safe(function() return item:GetName() end, "?"),
+        count = safe(function() return item:GetCount() end, 1),
+        quality = safe(function() return item:GetQuality() end, 1),
+        itemLevel = safe(function() return item:GetItemLevel() end, 0),
+    }
+end
+
+RpcRegisterHandler("bot.query.state", function(args)
+    local bot = botPlayerByGuid[args.botGuid]
+    if not isBotStillValid(bot) then
+        error("bot " .. tostring(args.botGuid) .. " not available")
+    end
+
+    local state = {
+        level = safe(function() return bot:GetLevel() end, 0),
+        health = safe(function() return bot:GetHealth() end, 0),
+        maxHealth = safe(function() return bot:GetMaxHealth() end, 0),
+        gold = math.floor(safe(function() return bot:GetCoinage() end, 0) / 10000),
+        zoneId = safe(function() return bot:GetZoneId() end, 0),
+        equipped = {},
+        bags = {},
+        members = {},
+    }
+
+    -- Equipment slots 0..18 (head .. ranged/relic).
+    for slot = 0, 18 do
+        local item = safe(function() return bot:GetEquippedItemBySlot(slot) end, nil)
+        if item then
+            table.insert(state.equipped, itemInfo(item))
+        end
+    end
+
+    -- Backpack: bag 255, slots 23..38. Capped so the prompt stays small.
+    for slot = 23, 38 do
+        if #state.bags >= 24 then break end
+        local item = safe(function() return bot:GetItemByPos(255, slot) end, nil)
+        if item then
+            table.insert(state.bags, itemInfo(item))
+        end
+    end
+
+    local group = safe(function() return bot:GetGroup() end, nil)
+    if group then
+        for _, member in ipairs(safe(function() return group:GetMembers() end, {})) do
+            if member ~= bot and #state.members < 40 then
+                local role = ""
+                if safe(function() return member:IsTank() end, false) then
+                    role = "tank"
+                elseif safe(function() return member:IsHealer() end, false) then
+                    role = "healer"
+                elseif safe(function() return member:IsDps() end, false) then
+                    role = "dps"
+                end
+                table.insert(state.members, {
+                    name = safe(function() return member:GetName() end, "?"),
+                    class = safe(function() return member:GetClass() end, 0),
+                    race = safe(function() return member:GetRace() end, 0),
+                    level = safe(function() return member:GetLevel() end, 0),
+                    role = role,
+                })
+            end
+        end
+    end
+
+    return state
+end)
+
+RpcRegisterHandler("bot.list_active", {})
                      -- returns [{botGuid, name, class, race}, ...]
 
     IMPORTANT -- needs on-server verification before relying on it:
@@ -85,10 +166,14 @@ local function isPlayerbot(player)
 end
 
 local function botProfile(bot)
+    local okG, gender = pcall(function() return bot:GetGender() end)
+    local okL, level = pcall(function() return bot:GetLevel() end)
     return {
         name = bot:GetName(),
         class = bot:GetClass(),
         race = bot:GetRace(),
+        gender = okG and gender or 0,
+        level = okL and level or 0,
         isTank = bot:IsTank(),
         isHealer = bot:IsHealer(),
         isDps = bot:IsDps(),

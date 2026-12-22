@@ -406,6 +406,14 @@ Agent 收到事件不代表它必须"说点什么"——真实需求里，多数
 - **思考开关**:`llm.enable_thinking`(默认 false),以 `chat_template_kwargs.enable_thinking` 发送,不发给 api.openai.com;`llm.extra_body` 合并任意厂商字段。
 - 局限:playerbots 原生(非 LLM)bot 的小队发言不在记录里;多 bot 并发评估时互相看不到对方"正在思考"的回复,可能说相近的话。
 
+### 阶段 4 补充二：提示词重构、自查、人设、可定制
+
+- **提示词结构**:Who you are(人设)→ Output contract → When to speak → How to speak → Examples → What you know(自查)→ 运营者追加。语言提醒放在 user message 末尾(小模型会被英文 system prompt 带偏)。
+- **自查**:不引入工具调用循环(`tool_choice=required` 的两选一契约不变),而是由 gateway 在会话第一次决策前通过 `bot.query.state` 取一份快照拼进 prompt,按 TTL 刷新、入退队重置。代价是每次刷新多一次 RPC;收益是模型有据可依,不再编造背包/队友。
+- **人设**:`BuildPersona` 由种族(说话风格 + 音色)、职业(气质)、性别、名字哈希(聊天习惯)确定性生成。音色只是文本描述,不做 TTS。
+- **可定制**:`prompt.extra` / `extra_file` / `bots.<name>` 追加在提示词最后。
+- 模拟验证(`cmd/simulate`,qwen4-35b-a3b):有水的 bot 说有、没水的 bot 说"只有毒,水没带",各 bot 口吻不同,`prompt.bots` 的江湖气生效。
+
 ### 阶段 5（原计划"明确推迟"，现已按用户要求提前实现，代码完成待真实环境联调）
 
 - **联网搜索**：`internal/websearch`（Tavily 客户端，可替换实现）+ MCP

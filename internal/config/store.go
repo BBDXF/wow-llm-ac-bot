@@ -18,6 +18,7 @@ type HotFields struct {
 	ReplyMinCooldownSeconds int     `json:"replyMinCooldownSeconds" yaml:"-"`
 	AmbientReplyProbability float64 `json:"ambientReplyProbability" yaml:"-"`
 	LLMModel                string  `json:"llmModel" yaml:"-"`
+	PromptExtra             string  `json:"promptExtra" yaml:"-"`
 }
 
 func (h HotFields) Validate() error {
@@ -60,6 +61,7 @@ func (s *Store) HotFields() HotFields {
 		ReplyMinCooldownSeconds: s.cfg.Bot.ReplyMinCooldownSeconds,
 		AmbientReplyProbability: s.cfg.Bot.AmbientReplyProbability,
 		LLMModel:                s.cfg.LLM.Model,
+		PromptExtra:             s.cfg.Prompt.Extra,
 	}
 }
 
@@ -80,6 +82,7 @@ func (s *Store) UpdateHotFields(h HotFields) error {
 	s.cfg.Bot.ReplyMinCooldownSeconds = h.ReplyMinCooldownSeconds
 	s.cfg.Bot.AmbientReplyProbability = h.AmbientReplyProbability
 	s.cfg.LLM.Model = h.LLMModel
+	s.cfg.Prompt.Extra = h.PromptExtra
 
 	if s.path == "" {
 		return nil

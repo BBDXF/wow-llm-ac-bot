@@ -41,7 +41,21 @@ database:
   #   export WOW_LLM_DB_DSN="readonly:pass@tcp(127.0.0.1:3306)/acore_world"
   dsn: ""
 
+prompt:
+  # Extra instructions appended to EVERY bot's system prompt (they refine
+  # style/behavior but cannot override the bot_say/no_action output contract).
+  # Also editable from the web dashboard.
+  extra: ""
+  # Or keep a long prompt in a file (read once at startup, after `extra`):
+  # extra_file: "prompt-extra.txt"
+  # Per-character additions, matched by the bot's character name:
+  # bots:
+  #   Thrall: "You are a veteran of the Horde, speak like an old warchief."
+
 bot:
+  # Seconds a bot's self/party review (gear, bags, condition, teammates) is
+  # reused before re-fetching. The first decision of a session always fetches.
+  state_refresh_seconds: 300
   # How many recent party-chat lines (since the bot joined its group) the
   # model sees with each new party line. History is cleared on join/leave.
   party_history_lines: 20

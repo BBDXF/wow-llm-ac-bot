@@ -75,6 +75,17 @@ func dialTestClient(t *testing.T, httpURL string) *testClient {
 			if err := json.Unmarshal(data, &m); err != nil {
 				continue
 			}
+			if m["method"] == "bot.query.state" {
+				reply, _ := json.Marshal(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      m["id"],
+					"result":  map[string]any{"level": 80, "gold": 1},
+				})
+				tc.writeMu.Lock()
+				_ = ws.WriteMessage(websocket.TextMessage, reply)
+				tc.writeMu.Unlock()
+				continue
+			}
 			if m["method"] == "bot.query.profile" {
 				reply, _ := json.Marshal(map[string]any{
 					"jsonrpc": "2.0",

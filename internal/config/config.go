@@ -19,6 +19,19 @@ type Config struct {
 	SOAP      SOAPConfig      `yaml:"soap"`
 	WebSearch WebSearchConfig `yaml:"web_search"`
 	WebUI     WebUIConfig     `yaml:"webui"`
+	Prompt    PromptConfig    `yaml:"prompt"`
+}
+
+// PromptConfig lets the operator customize every bot's system prompt.
+type PromptConfig struct {
+	// Extra text appended to every bot's system prompt (style rules, world
+	// lore, language preference, ...).
+	Extra string `yaml:"extra"`
+	// ExtraFile is a text file whose contents are appended after Extra
+	// (handy for long prompts; read once at startup).
+	ExtraFile string `yaml:"extra_file"`
+	// Bots maps a bot's character name to extra text for that bot only.
+	Bots map[string]string `yaml:"bots"`
 }
 
 type BridgeConfig struct {
@@ -95,6 +108,11 @@ type BotConfig struct {
 	// PartyHistoryLines is how many recent party-chat lines (since the bot
 	// joined the group) are shown to the model with each new party line.
 	PartyHistoryLines int `yaml:"party_history_lines"`
+
+	// StateRefreshSeconds: how long a bot's self/party review (gear, bags,
+	// condition, teammates) is reused before being re-fetched. The first
+	// decision of a session always fetches. 0 = once per session.
+	StateRefreshSeconds int `yaml:"state_refresh_seconds"`
 }
 
 type SOAPConfig struct {
@@ -167,7 +185,7 @@ func Default() Config {
 			Model:     "gpt-4o-mini",
 			APIKeyEnv: "WOW_LLM_API_KEY",
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 10, AmbientReplyProbability: 0, PartyHistoryLines: 20},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 10, AmbientReplyProbability: 0, PartyHistoryLines: 20, StateRefreshSeconds: 300},
 		SOAP: SOAPConfig{
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",

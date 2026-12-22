@@ -105,6 +105,13 @@ type Agent struct {
 	// fine (no-op) and is what every test that doesn't care about it gets.
 	EventLog *eventlog.Log
 
+	// Prompt carries operator customization appended to every system prompt.
+	Prompt PromptOptions
+	// StateTTL is how long a fetched bot.query.state snapshot is reused
+	// before being refreshed (the first decision of a session always
+	// fetches). 0 means: fetch once per session and never refresh.
+	StateTTL time.Duration
+
 	// HistoryLines bounds the per-bot party-chat transcript (lines heard
 	// since the bot joined its group). 0 disables history.
 	HistoryLines int
@@ -117,6 +124,12 @@ type Agent struct {
 	lastSaid                map[uint32]time.Time
 	history                 map[uint32][]historyLine // per-bot party transcript since joining
 	botGroup                map[uint32]string        // bot -> group id last seen in party chat
+	states                  map[uint32]cachedState   // bot -> self/party review, fetched lazily
+}
+
+type cachedState struct {
+	state *State
+	at    time.Time
 }
 
 func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
@@ -128,6 +141,8 @@ func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
 		lastSaid:    map[uint32]time.Time{},
 		history:     map[uint32][]historyLine{},
 		botGroup:    map[uint32]string{},
+		states:      map[uint32]cachedState{},
+		StateTTL:    5 * time.Minute,
 	}
 }
 
@@ -249,6 +264,7 @@ func (a *Agent) HandleSessionReset(params json.RawMessage) {
 	a.mu.Lock()
 	delete(a.history, ev.BotGuid)
 	delete(a.botGroup, ev.BotGuid)
+	delete(a.states, ev.BotGuid)
 	a.mu.Unlock()
 }
 
@@ -315,7 +331,7 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, channel
 	}
 
 	profile := a.fetchProfile(ctx, botGuid)
-	systemPrompt := BuildSystemPrompt(profile)
+	systemPrompt := BuildPrompt(PromptInput{Profile: profile, State: a.stateFor(ctx, botGuid), Options: a.Prompt})
 
 	tc, err := a.LLM.ChooseTool(ctx, systemPrompt, userMessage, []llm.Tool{botSayTool, noActionTool})
 	if err != nil {
@@ -406,4 +422,34 @@ func (a *Agent) markSaid(botGuid uint32) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.lastSaid[botGuid] = time.Now()
+}
+
+// stateFor returns the bot's self/party review: fetched on the bot's first
+// decision of a session ("check your gear, status and teammates"), reused
+// for StateTTL, then refreshed. A failed fetch falls back to the stale
+// snapshot, or nil (the prompt then simply omits the section).
+func (a *Agent) stateFor(ctx context.Context, botGuid uint32) *State {
+	a.mu.Lock()
+	cached, ok := a.states[botGuid]
+	ttl := a.StateTTL
+	a.mu.Unlock()
+	if ok && (ttl <= 0 || time.Since(cached.at) < ttl) {
+		return cached.state
+	}
+
+	result, err := a.Bridge.Call(ctx, "bot.query.state", map[string]any{"botGuid": botGuid})
+	if err == nil {
+		var st State
+		if err = json.Unmarshal(result, &st); err == nil {
+			a.mu.Lock()
+			a.states[botGuid] = cachedState{state: &st, at: time.Now()}
+			a.mu.Unlock()
+			return &st
+		}
+	}
+	log.Printf("agent: bot.query.state failed for bot %d (using %s): %v", botGuid, map[bool]string{true: "stale snapshot", false: "no status section"}[ok], err)
+	if ok {
+		return cached.state
+	}
+	return nil
 }

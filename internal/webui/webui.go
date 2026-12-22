@@ -93,6 +93,8 @@ button{padding:.4rem 1rem;width:fit-content}
     <input type="number" min="0" max="1" step="0.01" name="ambientReplyProbability"></label>
   <label>llm model
     <input type="text" name="llmModel"></label>
+  <label>额外提示词 (追加到每个 bot 的 system prompt;每个角色单独的提示词请在 config.yaml 的 prompt.bots 里写)
+    <textarea name="promptExtra" rows="6" style="width:100%"></textarea></label>
   <button type="submit">保存</button>
   <span id="status"></span>
 </form>
@@ -125,6 +127,7 @@ async function loadConfig() {
   f.replyMinCooldownSeconds.value = cfg.replyMinCooldownSeconds;
   f.ambientReplyProbability.value = cfg.ambientReplyProbability;
   f.llmModel.value = cfg.llmModel;
+  f.promptExtra.value = cfg.promptExtra || '';
 }
 loadConfig();
 
@@ -135,6 +138,7 @@ document.getElementById('hotform').addEventListener('submit', async (ev) => {
     replyMinCooldownSeconds: Number(f.replyMinCooldownSeconds.value),
     ambientReplyProbability: Number(f.ambientReplyProbability.value),
     llmModel: f.llmModel.value,
+    promptExtra: f.promptExtra.value,
   };
   const res = await fetch('/api/config', {method: 'POST', body: JSON.stringify(body)});
   document.getElementById('status').textContent = res.ok ? '已写入 config.yaml。请重启 gateway(例如 systemctl restart wow-llm-gateway / docker restart <容器名>)使其生效' : '保存失败: ' + await res.text();

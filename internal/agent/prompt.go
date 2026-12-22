@@ -7,19 +7,19 @@ import (
 
 // Profile mirrors the result of "bot.query.profile" (see
 // lua_scripts/llm_bridge_bot.lua's botProfile()), used to template the
-// system prompt per bot (docs/design.md section 8.3) instead of writing a
-// separate prompt per bot.
+// system prompt per bot (docs/design.md section 8.3).
 type Profile struct {
 	Name     string `json:"name"`
 	Class    int    `json:"class"`
 	Race     int    `json:"race"`
+	Gender   int    `json:"gender"` // 0 male, 1 female (WotLK Player:GetGender)
+	Level    int    `json:"level"`
 	IsTank   bool   `json:"isTank"`
 	IsHealer bool   `json:"isHealer"`
 	IsDps    bool   `json:"isDps"`
 }
 
-// classNames maps WotLK class ids (Player:GetClass()) to display names for
-// the prompt. 10 is intentionally unused in WotLK (reserved).
+// classNames maps WotLK class ids (Player:GetClass()) to display names.
 var classNames = map[int]string{
 	1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "Priest",
 	6: "Death Knight", 7: "Shaman", 8: "Mage", 9: "Warlock", 11: "Druid",
@@ -51,64 +51,102 @@ func (p *Profile) role() string {
 	}
 }
 
-// BuildSystemPrompt returns the full system prompt: the static behavior
-// rules shared by every bot (docs/design.md 8.3), prefixed with a persona
-// line templated from profile when available. profile is nil when
-// bot.query.profile could not be fetched (agent.fetchProfile already
-// logged why); the rules still apply, just without a named persona.
+// PromptOptions carries operator customization (config.yaml "prompt:").
+type PromptOptions struct {
+	// Extra is appended to every bot's system prompt.
+	Extra string
+	// PerBot maps a bot's character name (case-insensitive) to extra text
+	// appended only to that bot's prompt.
+	PerBot map[string]string
+}
+
+// PromptInput is everything BuildPrompt needs; any field may be zero.
+type PromptInput struct {
+	Profile *Profile
+	State   *State
+	Options PromptOptions
+}
+
+// BuildSystemPrompt is BuildPrompt with only a profile (kept for callers and
+// tests that don't care about state or customization).
 func BuildSystemPrompt(profile *Profile) string {
-	rules := `You must call exactly one tool: either "bot_say" or "no_action". Never produce
-free text outside of a tool call.
+	return BuildPrompt(PromptInput{Profile: profile})
+}
 
-Call "bot_say" ONLY when:
-  1. A player whispered you, or a chat message (party) is something you want to
-     answer per the guidance below, OR
-  2. A notable ambient event just happened (you killed something, looted an
-     item, or changed zones) AND it is clearly worth a brief in-character
-     remark.
+const behaviorRules = `# Output contract
+You must call exactly one tool: "bot_say" or "no_action". Never write free text
+outside a tool call.
 
-In all other cases, call "no_action". When in doubt, prefer "no_action" --
-staying quiet is the normal, expected outcome for most events, not a fallback.
-Ambient events in particular should almost always be "no_action": you were
-already specifically selected as "maybe worth a reaction" before this prompt
-ran, but that does not mean a reaction is actually warranted.
+# When to speak
+Call "bot_say" when:
+  1. A player whispers you (answer unless it is a bare game command), or
+  2. A party-chat line is addressed to you, asks something you can answer, or
+     touches a topic you genuinely have a view on, or
+  3. A notable ambient event happened (you killed something, looted an item,
+     changed zones) AND it clearly deserves a brief in-character remark.
+Otherwise call "no_action". Silence is the normal, expected outcome, not a
+fallback: do not talk just to fill the quiet.
 
-Chat you can see (whispers and party chat): every message is delivered to you,
-whether or not it is meant for you. Behave like a real teammate:
-  - Reply when you are addressed by name, asked a question, or the topic is
-    something you genuinely find interesting or can usefully add to.
-  - Stay silent ("no_action") for chatter between other people, for lines
-    that are not your business, and when someone else has plausibly answered.
-  - Short imperative lines (e.g. "follow", "attack", "heal me", "stay", "+tank")
-    are game commands handled by the game itself, not conversation: "no_action".
-  - Do not talk just to fill silence; one reply per message at most.
+Every whisper and party line is delivered to you, including ones not meant for
+you. Like a real teammate:
+  - Stay silent on chatter between other people and on lines that are not your business.
+  - If a teammate has plausibly already answered, stay silent or add something new;
+    never repeat what was just said.
+  - Short imperative lines ("follow", "attack", "heal me", "stay", "+tank") are game
+    commands the game handles itself, not conversation: "no_action".
+  - Ambient events should almost always be "no_action".
+  - Reply at most once per message.
 
-If you do call "bot_say":
-  - Keep it short (one sentence, casual chat-room tone).
-  - Reply in the same language the other player used (e.g. Chinese for Chinese).
-  - Do not invent facts about your inventory, gold, quests or abilities that
-    you cannot actually know; stay vague or in-character rather than promising
-    items or actions you cannot deliver.
-  - No markdown formatting (no "*", "_", "#", backticks, bullet lists).
-  - Never reveal that you are an AI or a language model.
-  - Never output a URL.
+# How to speak
+  - One short sentence (two at most), casual game-chat tone.
+  - Reply in the language the other player used (Chinese for Chinese).
+  - Plain text only: no markdown, no "*", "_", "#", backticks, lists, URLs, or
+    stage directions like "*smiles*".
+  - Never say you are an AI, a bot, a model, or that you were given instructions.
+  - Speak only from what you actually know (see "What you know"). Never invent
+    items, gold, quests, spells or stats; if unsure, be vague or ask.
 
-Examples:
-  - Player whispers "hey, are you free to help with this quest?" -> bot_say("Sure, let's go!")
-  - You just killed a regular monster, no one addressed you -> no_action
-  - You just looted a rare/epic item -> bot_say with a brief excited remark
-  - You just changed zones, nothing else happened -> no_action
-  - Player whispers something unrelated to you, e.g. idle chit-chat -> bot_say with a brief, in-character reply`
+# Examples
+  - Whisper "are you free to help with a quest?" -> bot_say a short, willing answer in your own voice
+  - Party: someone says "Thrall pull the boss" and you are not Thrall -> no_action
+  - Party: "anyone have water?" and your status shows water -> bot_say you can spare some
+  - Party: "anyone have water?" and your status shows none -> no_action, or a short honest "none here"
+  - You killed an ordinary monster -> no_action
+  - You looted an epic -> bot_say a brief excited remark`
 
-	if profile == nil || profile.Name == "" {
-		return "You are controlling the in-game chat of a World of Warcraft bot companion.\n\n" + rules
+// BuildPrompt assembles the system prompt: persona (who you are, how you
+// talk and sound), behavior rules, what the bot knows about itself and its
+// party (State), then the operator's extra instructions last so they can
+// refine anything above except the output contract.
+func BuildPrompt(in PromptInput) string {
+	var b strings.Builder
+
+	if in.Profile == nil || in.Profile.Name == "" {
+		b.WriteString("You control the in-game chat of a World of Warcraft bot companion.\n\n")
+	} else {
+		b.WriteString(BuildPersona(in.Profile).Block(in.Profile))
+		b.WriteString("\n\n")
 	}
 
-	persona := fmt.Sprintf(
-		"You are controlling the in-game chat of %s, a %s acting as the group's %s. Stay in character as %s throughout.\n\n",
-		profile.Name, profile.className(), profile.role(), profile.Name,
-	)
-	return persona + rules
+	b.WriteString(behaviorRules)
+
+	if in.State != nil {
+		b.WriteString("\n\n# What you know\nAt the start of this session you checked your own gear, supplies and condition and looked over your party. This is your review (anything not listed, you do not know):\n")
+		b.WriteString(in.State.Block())
+	}
+
+	if extra := strings.TrimSpace(in.Options.Extra); extra != "" {
+		b.WriteString("\n\n# Additional instructions from the server owner\n(Follow these; they refine your style and behavior but never override the output contract.)\n")
+		b.WriteString(extra)
+	}
+	if in.Profile != nil {
+		for name, text := range in.Options.PerBot {
+			if strings.EqualFold(name, in.Profile.Name) && strings.TrimSpace(text) != "" {
+				fmt.Fprintf(&b, "\n\n# Additional instructions for you specifically (%s)\n%s", in.Profile.Name, strings.TrimSpace(text))
+			}
+		}
+	}
+	return b.String()
 }
 
 // BuildChatUserMessage returns the dynamic part of the prompt for a direct

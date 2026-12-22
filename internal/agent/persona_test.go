@@ -1,0 +1,108 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPersonaDeterministicAndGendered(t *testing.T) {
+	orcM := &Profile{Name: "Grom", Class: 1, Race: 2, Gender: 0, Level: 80, IsTank: true}
+	orcF := &Profile{Name: "Grom", Class: 1, Race: 2, Gender: 1}
+
+	a, b := BuildPersona(orcM), BuildPersona(orcM)
+	if a != b {
+		t.Fatalf("persona must be deterministic: %+v vs %+v", a, b)
+	}
+	if a.Gender != "male" || BuildPersona(orcF).Gender != "female" {
+		t.Fatalf("gender not mapped: %+v / %+v", a, BuildPersona(orcF))
+	}
+	if a.Voice == BuildPersona(orcF).Voice {
+		t.Fatalf("expected different voice for male/female orc")
+	}
+	if !strings.Contains(a.Voice, "gravelly") {
+		t.Fatalf("expected orc voice descriptor, got %q", a.Voice)
+	}
+}
+
+func TestSameRaceClassDifferentNamesCanDiffer(t *testing.T) {
+	styles := map[string]bool{}
+	for _, n := range []string{"Aaa", "Bbb", "Ccc", "Ddd", "Eee", "Fff", "Ggg", "Hhh"} {
+		styles[BuildPersona(&Profile{Name: n, Class: 1, Race: 2}).Style] = true
+	}
+	if len(styles) < 2 {
+		t.Fatalf("name hash should vary chat habit, got %d distinct style(s)", len(styles))
+	}
+}
+
+func TestPromptIncludesPersonaStateAndExtras(t *testing.T) {
+	p := &Profile{Name: "Lyra", Class: 5, Race: 1, Gender: 1, Level: 70, IsHealer: true}
+	st := &State{Level: 70, Health: 50, MaxHealth: 100, Gold: 12,
+		Equipped: []ItemInfo{{Name: "Staff of Light", Quality: 4}},
+		Bags:     []ItemInfo{{Name: "Linen Bandage", Count: 5, Quality: 1}},
+		Members:  []MemberInfo{{Name: "Thrall", Class: 1, Level: 80, Role: "tank"}}}
+	out := BuildPrompt(PromptInput{Profile: p, State: st, Options: PromptOptions{
+		Extra:  "Always end with a pun.",
+		PerBot: map[string]string{"lyra": "You secretly love tea."},
+	}})
+	for _, want := range []string{"Gender: female", "Voice:", "Staff of Light (epic)", "Linen Bandage x5", "Thrall (level 80 Warrior, tank)", "health 50/100 (50%)", "Always end with a pun.", "You secretly love tea."} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Index(out, "Always end with a pun.") < strings.Index(out, "# Output contract") {
+		t.Fatalf("extra instructions must come after the contract")
+	}
+}
+
+type stateBridge struct {
+	fakeBridge
+	stateCalls int
+	stateErr   error
+}
+
+func (s *stateBridge) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	if method == "bot.query.state" {
+		s.stateCalls++
+		if s.stateErr != nil {
+			return nil, s.stateErr
+		}
+		return json.RawMessage(`{"level":60,"gold":3}`), nil
+	}
+	return s.fakeBridge.Call(ctx, method, params)
+}
+
+func TestStateFetchedOnceThenRefreshedAfterTTLAndReset(t *testing.T) {
+	sb := &stateBridge{}
+	a := New(&fakeLLM{toolName: "no_action"}, sb, 0)
+	a.StateTTL = time.Hour
+
+	ctx := context.Background()
+	_ = a.DecideChat(ctx, ChatEvent{BotGuid: 1, From: "x", Text: "hi"})
+	_ = a.DecideChat(ctx, ChatEvent{BotGuid: 1, From: "x", Text: "hi"})
+	if sb.stateCalls != 1 {
+		t.Fatalf("expected state fetched once within TTL, got %d", sb.stateCalls)
+	}
+
+	a.HandleSessionReset(mustJSON(t, map[string]any{"botGuid": 1}))
+	_ = a.DecideChat(ctx, ChatEvent{BotGuid: 1, From: "x", Text: "hi"})
+	if sb.stateCalls != 2 {
+		t.Fatalf("expected a fresh fetch after session reset, got %d", sb.stateCalls)
+	}
+}
+
+func TestStateFailureDegradesWithoutBlockingReply(t *testing.T) {
+	sb := &stateBridge{stateErr: errors.New("boom")}
+	fl := &fakeLLM{toolName: "no_action"}
+	a := New(fl, sb, 0)
+
+	if err := a.DecideChat(context.Background(), ChatEvent{BotGuid: 1, From: "x", Text: "hi"}); err != nil {
+		t.Fatalf("state failure must not fail the decision: %v", err)
+	}
+	if fl.calls != 1 || strings.Contains(fl.lastSys, "# What you know") {
+		t.Fatalf("expected a model call without a status section, calls=%d", fl.calls)
+	}
+}
