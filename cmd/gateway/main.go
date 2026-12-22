@@ -77,7 +77,27 @@ func main() {
 	}
 	llmClient.EnableThinking = cfg.LLM.EnableThinking
 	llmClient.ExtraBody = cfg.LLM.ExtraBody
-	ag := agent.New(llmClient, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)
+	limited := llm.NewLimited(llmClient, llm.LimitOptions{
+		MaxConcurrency: cfg.LLM.MaxConcurrency,
+		MaxQueue:       cfg.LLM.QueueSize,
+		MaxRetries:     cfg.LLM.MaxRetries,
+	})
+	contextTokens := cfg.LLM.ContextTokens
+	if contextTokens == 0 {
+		dctx, dcancel := context.WithTimeout(context.Background(), 10*time.Second)
+		n, err := llm.DetectContextTokens(dctx, llmClient.HTTPClient, cfg.LLM.BaseURL, cfg.LLM.APIKey(), cfg.LLM.Model)
+		dcancel()
+		switch {
+		case err != nil:
+			log.Printf("gateway: could not detect the model's context window (%v); context guard is off -- set llm.context_tokens to enable it", err)
+		case n == 0:
+			log.Println("gateway: the models endpoint does not report a context window; context guard is off -- set llm.context_tokens to enable it")
+		default:
+			contextTokens = n
+			log.Printf("gateway: detected model context window: %d tokens", n)
+		}
+	}
+	ag := agent.New(limited, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)
 	ag.SetAmbientReplyProbability(cfg.Bot.AmbientReplyProbability)
 	ag.StateTTL = time.Duration(cfg.Bot.StateRefreshSeconds) * time.Second
 	ag.Prompt = agent.PromptOptions{Extra: cfg.Prompt.Extra, PerBot: cfg.Prompt.Bots}
@@ -88,6 +108,8 @@ func main() {
 		}
 		ag.Prompt.Extra = strings.TrimSpace(ag.Prompt.Extra + "\n\n" + string(data))
 	}
+	ag.ContextTokens = contextTokens
+	ag.ContextResetRatio = cfg.Bot.ContextResetRatio
 	ag.HistoryLines = cfg.Bot.PartyHistoryLines
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 

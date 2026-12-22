@@ -27,6 +27,17 @@ llm:
   # (vLLM / SGLang / Qwen convention); NOT sent to api.openai.com, which has
   # no such switch.
   enable_thinking: false
+  # API concurrency: at most this many requests in flight; extra ones wait in
+  # a bounded priority queue (whisper > named party line > other party line >
+  # ambient; when full the lowest-priority oldest is dropped, and requests
+  # that wait too long expire). 429/5xx are retried with backoff.
+  max_concurrency: 4
+  queue_size: 32
+  max_retries: 2
+  # Model context window in tokens. 0 = auto-detect from GET {base_url}/models
+  # (vLLM, llama.cpp/llama-swap report it); if undetectable the context guard
+  # stays off until you set a number here.
+  context_tokens: 0
   # Self-signed certificate on a self-hosted endpoint? Set true to skip TLS
   # verification (default false).
   insecure_skip_verify: false
@@ -56,6 +67,9 @@ bot:
   # Seconds a bot's self/party review (gear, bags, condition, teammates) is
   # reused before re-fetching. The first decision of a session always fetches.
   state_refresh_seconds: 300
+  # Restart a bot's session (drop party history + state, keep going with only
+  # the latest line) when a prompt would exceed this fraction of the context.
+  context_reset_ratio: 0.8
   # How many recent party-chat lines (since the bot joined its group) the
   # model sees with each new party line. History is cleared on join/leave.
   party_history_lines: 20

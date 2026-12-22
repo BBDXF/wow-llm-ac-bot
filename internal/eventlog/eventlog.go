@@ -20,6 +20,7 @@ type Kind string
 const (
 	KindChatIn        Kind = "chat_in"    // a player whispered a bot
 	KindAmbientIn     Kind = "ambient_in" // kill/loot/zone-change, passed the probability gate
+	KindSessionReset  Kind = "session_reset"
 	KindPartyIn       Kind = "party_in"
 	KindBotSay        Kind = "bot_say"   // the agent decided to reply
 	KindNoAction      Kind = "no_action" // the agent decided to stay silent

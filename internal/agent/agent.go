@@ -112,6 +112,13 @@ type Agent struct {
 	// fetches). 0 means: fetch once per session and never refresh.
 	StateTTL time.Duration
 
+	// ContextTokens is the model's context window (0 = unknown: the guard is
+	// off). When a prompt's estimated size exceeds ContextResetRatio of it
+	// (default 0.8) the bot's session is restarted -- history and state
+	// dropped -- and the event is retried with just the latest line.
+	ContextTokens     int
+	ContextResetRatio float64
+
 	// HistoryLines bounds the per-bot party-chat transcript (lines heard
 	// since the bot joined its group). 0 disables history.
 	HistoryLines int
@@ -143,6 +150,8 @@ func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
 		botGroup:    map[uint32]string{},
 		states:      map[uint32]cachedState{},
 		StateTTL:    5 * time.Minute,
+
+		ContextResetRatio: 0.8,
 	}
 }
 
@@ -192,11 +201,12 @@ func (a *Agent) HandleChatEvent(params json.RawMessage) {
 
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindChatIn, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
+	ctx = llm.WithPriority(ctx, llm.PriorityWhisper)
 	userMessage := BuildChatUserMessage(ev)
-	if err := a.decide(ctx, ev.BotGuid, userMessage, channelWhisper); err != nil {
+	if err := a.decide(ctx, ev.BotGuid, userMessage, userMessage, channelWhisper, nil); err != nil {
 		log.Printf("agent: handling chat event for bot %d failed: %v", ev.BotGuid, err)
 	}
 }
@@ -222,8 +232,9 @@ func (a *Agent) HandleAmbientEvent(params json.RawMessage) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
+	ctx = llm.WithPriority(ctx, llm.PriorityAmbient)
 	userMessage := BuildAmbientUserMessage(ev)
-	if err := a.decide(ctx, ev.BotGuid, userMessage, channelWhisper); err != nil {
+	if err := a.decide(ctx, ev.BotGuid, userMessage, userMessage, channelWhisper, nil); err != nil {
 		log.Printf("agent: handling ambient event for bot %d failed: %v", ev.BotGuid, err)
 	}
 }
@@ -243,9 +254,15 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindPartyIn, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 	prior := a.recordPartyLine(ev)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	// Queue time counts against this deadline, so a stale unaddressed line
+	// expires instead of being answered after the conversation moved on.
+	timeout, prio := 20*time.Second, llm.PriorityPartyUnaddressed
+	if ev.Addressed {
+		timeout, prio = 45*time.Second, llm.PriorityPartyAddressed
+	}
+	ctx, cancel := context.WithTimeout(llm.WithPriority(context.Background(), prio), timeout)
 	defer cancel()
-	if err := a.decide(ctx, ev.BotGuid, BuildPartyUserMessage(ev, prior), channelParty); err != nil {
+	if err := a.decide(ctx, ev.BotGuid, BuildPartyUserMessage(ev, prior), BuildPartyUserMessage(ev, nil), channelParty, func() { a.recordPartyLine(ev) }); err != nil {
 		log.Printf("agent: handling party event for bot %d failed: %v", ev.BotGuid, err)
 	}
 }
@@ -313,17 +330,17 @@ func (a *Agent) appendHistoryLocked(botGuid uint32, l historyLine) {
 // errors instead of only log output; HandleChatEvent/HandleAmbientEvent
 // are the bridge-facing entry points used in production.
 func (a *Agent) DecideChat(ctx context.Context, ev ChatEvent) error {
-	return a.decide(ctx, ev.BotGuid, BuildChatUserMessage(ev), channelWhisper)
+	return a.decide(ctx, ev.BotGuid, BuildChatUserMessage(ev), BuildChatUserMessage(ev), channelWhisper, nil)
 }
 
 // DecideAmbient runs one full decision cycle for an ambient event,
 // skipping the probability gate (tests that want to exercise the gate
 // itself should go through HandleAmbientEvent instead).
 func (a *Agent) DecideAmbient(ctx context.Context, ev AmbientEvent) error {
-	return a.decide(ctx, ev.BotGuid, BuildAmbientUserMessage(ev), channelWhisper)
+	return a.decide(ctx, ev.BotGuid, BuildAmbientUserMessage(ev), BuildAmbientUserMessage(ev), channelWhisper, nil)
 }
 
-func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, channel string) error {
+func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, fallbackMessage, channel string, onReset func()) error {
 	// Hard rate-limit floor, independent of the model (8.2 point 4).
 	if !a.allowedToSpeak(botGuid) {
 		log.Printf("agent: bot %d is in cooldown, skipping without calling the model", botGuid)
@@ -332,6 +349,25 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, channel
 
 	profile := a.fetchProfile(ctx, botGuid)
 	systemPrompt := BuildPrompt(PromptInput{Profile: profile, State: a.stateFor(ctx, botGuid), Options: a.Prompt})
+
+	if limit := a.contextLimit(); limit > 0 {
+		if used := estimateTokens(systemPrompt) + estimateTokens(userMessage); used > limit {
+			if userMessage != fallbackMessage {
+				msg := fmt.Sprintf("context too large (~%d of %d tokens allowed); restarting this bot's session", used, limit)
+				log.Printf("agent: bot %d: %s", botGuid, msg)
+				a.logEvent(eventlog.Entry{Kind: eventlog.KindSessionReset, BotGuid: botGuid, Text: msg})
+				a.HandleSessionReset(mustMarshal(map[string]any{"botGuid": botGuid}))
+				if onReset != nil {
+					onReset()
+				}
+				systemPrompt = BuildPrompt(PromptInput{Profile: profile, State: a.stateFor(ctx, botGuid), Options: a.Prompt})
+				userMessage = fallbackMessage
+			}
+			if estimateTokens(systemPrompt)+estimateTokens(userMessage) > limit {
+				log.Printf("agent: bot %d: prompt alone (~%d tokens) exceeds the %d-token budget even after a reset; shorten prompt.extra/prompt.bots", botGuid, estimateTokens(systemPrompt)+estimateTokens(userMessage), limit)
+			}
+		}
+	}
 
 	tc, err := a.LLM.ChooseTool(ctx, systemPrompt, userMessage, []llm.Tool{botSayTool, noActionTool})
 	if err != nil {
@@ -452,4 +488,35 @@ func (a *Agent) stateFor(ctx context.Context, botGuid uint32) *State {
 		return cached.state
 	}
 	return nil
+}
+
+func (a *Agent) contextLimit() int {
+	if a.ContextTokens <= 0 {
+		return 0
+	}
+	ratio := a.ContextResetRatio
+	if ratio <= 0 || ratio > 1 {
+		ratio = 0.8
+	}
+	return int(float64(a.ContextTokens) * ratio)
+}
+
+// estimateTokens is a deliberately rough, tokenizer-free estimate: ~1 token
+// per CJK/other non-ASCII rune, ~1 per 3.5 ASCII characters. Erring a bit
+// high is fine -- the guard only decides when to restart a session.
+func estimateTokens(s string) int {
+	ascii, other := 0, 0
+	for _, r := range s {
+		if r < 128 {
+			ascii++
+		} else {
+			other++
+		}
+	}
+	return int(float64(ascii)/3.5) + other
+}
+
+func mustMarshal(v any) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
 }

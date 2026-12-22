@@ -58,6 +58,8 @@ title: "当前支持的功能清单"
 | 按职业/种族/性别/名字生成**人设**:气质(职业)、说话风格(种族 + 按名字哈希稳定选一种聊天习惯)、性别(自称一致)、**音色描述**(种族×性别,如"低沉沙哑的慢声"),写入 system prompt;同名 bot 重启后人设不变 | ✅(逻辑)/⚠️(`GetGender`/`GetLevel` 等 Lua 调用未经真实服务器验证) |
 | 音色:**只是文字描述**,用来影响用词/节奏,并可供外置 TTS 选择音色参考;本项目不合成语音 | ✅ |
 | 会话开始时的**自查**:每个 bot 的第一次决策前拉取 `bot.query.state`(等级、血量、金币、装备、背包前 24 项、队员的职业/等级/定位),写入 prompt 的"What you know";之后每 `bot.state_refresh_seconds`(默认 300 秒)刷新,入队/退队重置;拉取失败则省略该段、不影响回复。提示词要求"只根据这份自查说话,不知道的不要编"(实测解决了"编造背包里有水"的问题) | ✅(协议/逻辑)/⚠️(Lua 里读装备/背包的调用未经真实服务器验证) |
+| **上下文守卫**:每次调用前估算 prompt 大小(无分词器,CJK 约 1 token/字,ASCII 约 3.5 字符/token);超过模型上下文窗口的 `bot.context_reset_ratio`(默认 0.8)就**记日志并写入 Web 界面事件流(`session_reset`),然后直接重开该 bot 的 session**(清空队伍聊天历史和自查状态,只带最新一句重新评估,最新一句作为新历史的起点)。窗口大小:`llm.context_tokens`,为 0 时启动时从 `GET {base_url}/models` 自动探测(vLLM 的 `max_model_len`、llama.cpp/llama-swap 的 `meta.n_ctx` 等;实测本地 llama-swap 探测到 262144);探测不到则守卫关闭并在日志提示。若 prompt 自身(规则+`prompt.extra`)就超预算,重开也没用,日志会提示缩短 | ✅ |
+| **API 并发控制**:`llm.max_concurrency`(默认 4)全局限制在途请求;超出的进有界优先级队列(`llm.queue_size`,默认 32),优先级 悄悄话 > 点名的队伍发言 > 其他队伍发言 > ambient;队列满时丢弃最低优先级中最旧的;排队时间计入超时(悄悄话/点名 45 秒、其他队伍发言 20 秒、ambient 15 秒),过期即放弃,不回答已过时的话题;429/5xx 按退避重试(尊重 `Retry-After`,最多 `llm.max_retries`=2 次)。队员数大于并发上限时不会失败,只是回复排队变慢,并且后面的 bot 往往能看到前面 bot 的回复 | ✅ |
 | 自定义提示词:`prompt.extra`(全员追加)、`prompt.extra_file`(从文件读,启动时读一次)、`prompt.bots.<角色名>`(单个角色追加);Web 界面可编辑 `extra`(保存后需重启)。自定义内容放在提示词最末,可调整风格/行为,但不能改写 `bot_say`/`no_action` 输出约束 | ✅ |
 | 模型"思考"模式 | ✅ | `llm.enable_thinking`,默认关闭;以 `chat_template_kwargs.enable_thinking` 发送(vLLM/SGLang/Qwen 约定),不会发给 api.openai.com;其他厂商开关用 `llm.extra_body` 合并进请求(如 DeepSeek `thinking: {type: disabled}`) |
 | 回复渠道 | ⚠️ 悄悄话事件→悄悄话回复发起者;小队聊天事件→小队频道回复;不支持喊话/公会频道 |

@@ -180,7 +180,7 @@ func (c *OpenAIClient) ChooseTool(ctx context.Context, systemPrompt, userMessage
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return ToolCall{}, fmt.Errorf("llm: unexpected status %d: %s", resp.StatusCode, string(body))
+		return ToolCall{}, &StatusError{Code: resp.StatusCode, Body: string(body), RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 
 	var parsed chatResponse

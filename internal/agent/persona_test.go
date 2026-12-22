@@ -106,3 +106,40 @@ func TestStateFailureDegradesWithoutBlockingReply(t *testing.T) {
 		t.Fatalf("expected a model call without a status section, calls=%d", fl.calls)
 	}
 }
+
+func TestContextOverflowRestartsSessionAndKeepsLatestLine(t *testing.T) {
+	var users []string
+	fl := &captureLLM{toolName: "no_action", users: &users}
+	a := New(fl, &fakeBridge{}, 0)
+	a.HistoryLines = 50
+
+	// Build up a long transcript with no guard in force.
+	long := strings.Repeat("blah ", 100)
+	for i := 0; i < 6; i++ {
+		a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: long, GroupID: "g"}))
+	}
+	if !strings.Contains(users[len(users)-1], "since you joined") {
+		t.Fatalf("expected history to have built up")
+	}
+
+	// Now turn the guard on with a window the transcript no longer fits in.
+	a.ContextTokens = 1500
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "fresh start", GroupID: "g"}))
+
+	last := users[len(users)-1]
+	if strings.Contains(last, "since you joined") || !strings.Contains(last, "fresh start") {
+		t.Fatalf("expected a restarted session with only the latest line, got %q", last)
+	}
+	// The latest line must be the start of the new transcript.
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "next", GroupID: "g"}))
+	if !strings.Contains(users[len(users)-1], "fresh start") {
+		t.Fatalf("latest line should seed the new session's history, got %q", users[len(users)-1])
+	}
+}
+
+func TestContextGuardOffWhenUnknown(t *testing.T) {
+	a := New(&fakeLLM{toolName: "no_action"}, &fakeBridge{}, 0)
+	if a.contextLimit() != 0 {
+		t.Fatalf("guard must be off when the context window is unknown")
+	}
+}

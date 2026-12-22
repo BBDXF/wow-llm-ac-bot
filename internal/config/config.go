@@ -64,6 +64,17 @@ type LLMConfig struct {
 	// InsecureSkipVerify disables TLS certificate verification for the LLM
 	// endpoint (self-signed certs on a LAN/self-hosted server). Default false.
 	InsecureSkipVerify bool `yaml:"insecure_skip_verify"`
+	// MaxConcurrency caps simultaneous in-flight LLM requests (the API's own
+	// rate/concurrency limit); excess requests wait in a bounded priority
+	// queue. QueueSize bounds that queue; MaxRetries is how many times a
+	// 429/5xx is retried (honoring Retry-After).
+	MaxConcurrency int `yaml:"max_concurrency"`
+	QueueSize      int `yaml:"queue_size"`
+	MaxRetries     int `yaml:"max_retries"`
+	// ContextTokens is the model's context window. 0 = auto-detect from
+	// GET {base_url}/models at startup (vLLM / llama.cpp expose it); if that
+	// fails the context guard is simply off.
+	ContextTokens int `yaml:"context_tokens"`
 	// ExtraBody is merged into every chat-completions request body, for
 	// provider-specific switches that EnableThinking doesn't cover.
 	ExtraBody map[string]any `yaml:"extra_body"`
@@ -113,6 +124,11 @@ type BotConfig struct {
 	// condition, teammates) is reused before being re-fetched. The first
 	// decision of a session always fetches. 0 = once per session.
 	StateRefreshSeconds int `yaml:"state_refresh_seconds"`
+
+	// ContextResetRatio: when a prompt's estimated size exceeds this
+	// fraction of the model's context window, the bot's session (party
+	// history + state) is restarted. Default 0.8.
+	ContextResetRatio float64 `yaml:"context_reset_ratio"`
 }
 
 type SOAPConfig struct {
@@ -184,8 +200,12 @@ func Default() Config {
 			BaseURL:   "https://api.openai.com/v1",
 			Model:     "gpt-4o-mini",
 			APIKeyEnv: "WOW_LLM_API_KEY",
+
+			MaxConcurrency: 4,
+			QueueSize:      32,
+			MaxRetries:     2,
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 10, AmbientReplyProbability: 0, PartyHistoryLines: 20, StateRefreshSeconds: 300},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 10, AmbientReplyProbability: 0, PartyHistoryLines: 20, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
 		SOAP: SOAPConfig{
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",
