@@ -4,6 +4,8 @@ on:
   # Built and published only when a version tag is pushed (git tag v0.1.0 && git push --tags).
   push:
     tags: ["v*"]
+  # Manual runs only build + smoke-test; publishing happens only for v* tags.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -47,6 +49,17 @@ jobs:
             sleep 2
           done
           docker logs stack 2>&1 | grep -q "bridge: AC connected" || { echo "AC never connected to the gateway"; exit 1; }
+          # accounts created on first start: 3 players + a GM (level 3)
+          q() { docker exec stack ./libs/ld-linux-x86-64.so.2 --library-path ./libs ./mysql/bin/mysql --no-defaults --socket=/tmp/mysql_acore.sock -u root -N -B -e "$1"; }
+          for i in $(seq 1 30); do
+            n=$(q "SELECT COUNT(*) FROM acore_auth.account WHERE username IN ('PLAYER1','PLAYER2','PLAYER3','GM')")
+            [ "$n" = "4" ] && break; sleep 2
+          done
+          test "$n" = "4" || { echo "expected 4 initial accounts, found $n"; exit 1; }
+          test "$(q "SELECT MAX(gmlevel) FROM acore_auth.account_access aa JOIN acore_auth.account a ON a.id=aa.id WHERE a.username='GM'")" = "3"
+          # random bots default to 40
+          docker exec stack grep -E '^Playerbots\.(Min|Max)RandomBots = 40$' etc/modules/playerbots.conf | wc -l | grep -q 2
+          docker logs stack 2>&1 | grep -q "40/40 Bot" || { echo "did not see 40/40 bots log"; exit 1; }
           # dashboard answers with the default credentials, and rejects without
           test "$(curl -s -o /dev/null -w '%{http_code}' -u admin:wowllm http://127.0.0.1:8789/)" = "200"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8789/)" = "401"
@@ -67,6 +80,7 @@ jobs:
           test "$(docker inspect -f '{{.State.ExitCode}}' stack)" != "137"
 
       - name: Log in to GHCR
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -74,6 +88,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Push image
+        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           docker tag wow-llm-ac-bot:ci ghcr.io/bbdxf/wow-llm-ac-bot:latest
           docker tag wow-llm-ac-bot:ci ghcr.io/bbdxf/wow-llm-ac-bot:${{ github.ref_name }}

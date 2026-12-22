@@ -20,7 +20,12 @@ COPY --chown=acore:acore docker/allinone-entrypoint.sh /opt/acore/allinone-entry
 
 # Turn the bridge module on (it ships disabled); host/port/path already match
 # the gateway's defaults (127.0.0.1:8787/ale-bridge).
+# Console stays enabled (the base image disables it): the entrypoint feeds it
+# account-creation commands through a FIFO that is never closed, so worldserver
+# never sees stdin EOF (which would stop it).
 RUN sed -i 's|^LlmBridge.Enabled = 0|LlmBridge.Enabled = 1|' /opt/acore/etc/modules/mod_llm_bridge.conf \
+ && sed -i 's|^Console.Enable = 0|Console.Enable = 1|' /opt/acore/etc/worldserver.conf \
+ && grep -q '^Console.Enable = 1' /opt/acore/etc/worldserver.conf \
  && grep -q '^LlmBridge.Enabled = 1' /opt/acore/etc/modules/mod_llm_bridge.conf \
  && chmod +x /opt/acore/gateway /opt/acore/allinone-entrypoint.sh \
  && mkdir -p /config && chown acore:acore /config

@@ -14,8 +14,22 @@ export WOW_LLM_WEBUI_PASSWORD="${WOW_LLM_WEBUI_PASSWORD:-wowllm}"
 # reachable inside the container. Gives lookup_quest/lookup_item their data.
 export WOW_LLM_DB_DSN="${WOW_LLM_DB_DSN:-root@tcp(127.0.0.1:3308)/acore_world}"
 
+# Accounts created on first start (skipped if they already exist). AzerothCore
+# account names/passwords: letters and digits, password <= 16 chars.
+PLAYER_ACCOUNTS="${WOW_PLAYER_ACCOUNTS:-player1,player2,player3}"
+ACCOUNT_PASSWORD="${WOW_ACCOUNT_PASSWORD:-wowllm}"
+GM_ACCOUNT="${WOW_GM_ACCOUNT:-gm}"
+GM_PASSWORD="${WOW_GM_PASSWORD:-wowllm}"
+
+# Random bots populate the world; keep the default small so problems are easy
+# to debug (the stock config uses 100). Rewritten on every start.
+RANDOM_BOTS="${WOW_RANDOM_BOTS:-40}"
+sed -i -E "s|^Playerbots\.MinRandomBots = .*|Playerbots.MinRandomBots = ${RANDOM_BOTS}|; s|^Playerbots\.MaxRandomBots = .*|Playerbots.MaxRandomBots = ${RANDOM_BOTS}|" etc/modules/playerbots.conf
+
 echo "================ wow-llm-ac-bot ================"
 echo "Web dashboard : http://<host>:8789   user: admin   password: ${WOW_LLM_WEBUI_PASSWORD}"
+echo "Game accounts : ${PLAYER_ACCOUNTS} (password: ${ACCOUNT_PASSWORD}); GM: ${GM_ACCOUNT} (password: ${GM_PASSWORD})"
+echo "Random bots   : ${RANDOM_BOTS} (set WOW_RANDOM_BOTS to change)"
 echo "Game realm    : set REALM_ADDRESS to the IP clients use (default 127.0.0.1)"
 if [ -z "${WOW_LLM_API_KEY:-}" ]; then
   echo "WARNING: WOW_LLM_API_KEY is not set -- bots cannot call the model until it is."
@@ -32,8 +46,45 @@ echo "================================================"
 ) &
 supervisor=$!
 
-./docker-entrypoint.sh &
+# worldserver's console reads stdin and treats EOF as "shut down", so feed it
+# from a FIFO we hold open ourselves; account setup writes commands to it.
+CONSOLE=/tmp/ac-console
+rm -f "$CONSOLE"; mkfifo "$CONSOLE"
+exec 3<>"$CONSOLE"
+
+./docker-entrypoint.sh < "$CONSOLE" &
 ac=$!
+
+mysql_q() {
+  ./libs/ld-linux-x86-64.so.2 --library-path ./libs ./mysql/bin/mysql --no-defaults \
+    --socket=/tmp/mysql_acore.sock -u root -N -B -e "$1" 2>/dev/null
+}
+
+# Create missing accounts through AzerothCore's own console commands (no
+# hand-rolled password hashing). Runs in the background once MySQL is up.
+ensure_account() {  # name password [gmlevel]
+  local name="$1" pass="$2" level="${3:-}"
+  if [[ ! "$name" =~ ^[A-Za-z0-9]{1,16}$ || ! "$pass" =~ ^[A-Za-z0-9]{1,16}$ ]]; then
+    echo "[init] skipping account '$name': name/password must be 1-16 letters or digits" >&2
+    return
+  fi
+  local upper="${name^^}"
+  if [ "$(mysql_q "SELECT COUNT(*) FROM acore_auth.account WHERE username='${upper}'")" = "0" ]; then
+    echo "account create ${name} ${pass}" >&3
+    [ -n "$level" ] && echo "account set gmlevel ${name} ${level} -1" >&3
+    echo "[init] requested account ${name}${level:+ (GM level $level)}"
+  fi
+}
+
+(
+  for _ in $(seq 1 600); do
+    sleep 1
+    [ -S /tmp/mysql_acore.sock ] && [ -n "$(mysql_q "SELECT COUNT(*) FROM acore_auth.account")" ] && break
+  done
+  IFS=',' read -ra players <<< "$PLAYER_ACCOUNTS"
+  for acct in "${players[@]}"; do ensure_account "${acct// /}" "$ACCOUNT_PASSWORD"; done
+  ensure_account "$GM_ACCOUNT" "$GM_PASSWORD" 3
+) &
 
 # docker stop -> SIGTERM. Ask worldserver to shut down gracefully; start-server.sh
 # then stops authserver and mysqld itself and exits, which ends `wait` below.
