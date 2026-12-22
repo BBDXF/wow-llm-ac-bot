@@ -40,8 +40,8 @@ check_secret WOW_LLM_API_KEY "LLM API key，没有它 bot 无法调用模型"
 if is_enabled "soap.enabled"; then
   check_secret WOW_LLM_SOAP_PASSWORD "config.yaml 里 soap.enabled: true，需要 SOAP 账号密码"
 fi
-if is_enabled "webui.enabled"; then
-  check_secret WOW_LLM_WEBUI_PASSWORD "config.yaml 里 webui.enabled: true，需要设置 Basic Auth 密码"
+if [[ -z "${WOW_LLM_WEBUI_PASSWORD:-}" ]]; then
+  log "提示: 未设置 WOW_LLM_WEBUI_PASSWORD，Web 界面(默认开启)将使用启动时随机生成的一次性密码，见 gateway 日志。"
 fi
 if grep -qE '^\s*api_key_env:\s*"WOW_LLM_TAVILY_API_KEY"' "$CONFIG_PATH" && [[ -z "${WOW_LLM_TAVILY_API_KEY:-}" ]]; then
   log "提示: 未设置 WOW_LLM_TAVILY_API_KEY，web_search 工具将不会注册(这是允许的，非致命)。"

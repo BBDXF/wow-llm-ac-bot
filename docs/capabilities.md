@@ -32,8 +32,19 @@ title: "当前支持的功能清单"
 | bot 击杀生物 | ⚠️ | 先过概率门控(`bot.ambient_reply_probability`,**默认 0 = 完全关闭**),抽中才会调用模型 |
 | bot 拾取物品 | ⚠️ | 同上 |
 | bot 切换区域 | ⚠️ | 同上 |
-| bot 被发起交易 | ⚠️ | **不经过 LLM**:本地规则——仅同队允许,否则自动拒绝(交易窗口内的物品级交互不支持,见下方"明确不支持") |
+| bot 被发起交易 | ⚠️ | **不经过 LLM**。注意:mod-playerbots 原生已经处理(见下节),Lua 侧的"仅同队允许"规则与原生规则**重叠**,只是额外兜底 + 上报观测 |
 | 其他事件(组队变动详情、死亡、复活、升级、公会消息…) | ❌ | 未接入任何钩子 |
+
+### 2.1 私聊 / 组队聊天 / 交易:playerbots 原生机制 vs 本项目(对照 mod-playerbots 源码)
+
+以下"原生"结论来自 mod-playerbots 源码(`Bot/PlayerbotAI.cpp`、
+`Ai/Base/Actions/TradeStatusAction.cpp`、`SayAction.cpp`),**行为细节仍需在真实服务器验证**。
+
+| 场景 | playerbots 原生已有 | 本项目(gateway/LLM)补充 | 注意 |
+|---|---|---|---|
+| 悄悄话 / 小队聊天 | `HandleCommand` 把消息当**命令**解析(follow、attack、`+`/`-` 策略、logout 等),按安全等级校验发送者;命令之外的聊天交给 `ChatReplyAction`,从 `ai_playerbot_texts` 取**预设台词**回复(命令类、含 `+`/`-` 的消息在黑名单里不回复) | 悄悄话:LLM 生成自由对话回复(已实现)。**小队聊天:尚未接入**,`llm_bridge_bot.lua` 只挂了悄悄话钩子 | 同一句悄悄话可能**同时**触发原生命令/预设台词和 LLM 回复,出现"双回复"或把指令当闲聊;是否需要关闭原生闲聊回复、或让 LLM 忽略命令式文本,待真实环境观察后决定 |
+| 交易 | `TradeStatusAction`:对非主人、非队友的真人玩家直接密语"I'm kind of busy now"并取消交易;对主人/队友自动处理物品、接受交易;随机 bot 交易可由 `EnableRandomBotTrading` 关闭 | 无需 LLM 参与——这是同步钩子,也无需重复实现。Lua 的 `ON_CAN_INIT_TRADE` 规则只是额外兜底 + 观测上报 | 原生已覆盖,后续可考虑删掉 Lua 规则避免两套逻辑;LLM 对交易结果"发表感想"可作为 ambient 事件另做 |
+| 主动闲聊 | `RandomBotTalk`、`RandomBotSayWithoutMaster`、`EnableBroadcasts` 等配置控制的预设台词播报 | `ambient_reply_probability` 控制的 LLM 台词(kill/loot/zone) | 两套主动发言并存时,注意语气/频率叠加;必要时在 playerbots 配置里关掉原生的 |
 
 ## 三、bot 说话时的行为约束(无论是直接对话还是 ambient 事件触发)
 
@@ -44,7 +55,7 @@ title: "当前支持的功能清单"
 | 过滤 Markdown 格式符号(`*` `_` `#` 反引号) | ✅ |
 | 每个 bot 独立的硬性冷却时间(与模型判断无关) | ✅ |
 | 按职业/定位(坦克/治疗/输出)动态生成人设,写入 system prompt | ⚠️ |
-| 回复渠道 | ⚠️ 仅悄悄话回复给发起者,不支持喊话/公会/小队频道 |
+| 回复渠道 | ⚠️ 仅悄悄话回复给发起者,不支持喊话/公会/小队频道(小队聊天是已识别的缺口,见 2.1) |
 
 ## 四、对外暴露的 MCP 工具(供任意 MCP 客户端/外部 Agent 调用,不只是内置 agent)
 
@@ -81,7 +92,7 @@ title: "当前支持的功能清单"
 | gateway 侧同名的 `Notify`/`Call`/`RegisterNotificationHandler`/`RegisterRequestHandler` | ✅ |
 | 通知/请求处理器异步分发(避免 handler 内部回调造成死锁) | ✅ |
 | 统一启动脚本 `scripts/start.sh`(检查配置/密钥、按需编译、启动) | ✅ |
-| Web 仪表盘(只读事件流 + 在线 bot 列表 + 热加载 cooldown/概率/model) | ✅,默认 `webui.enabled: false` |
+| Web 仪表盘(事件流 + 在线 bot 列表 + 编辑 cooldown/概率/model 写回 config.yaml,**保存后需重启 gateway 生效**) | ✅,默认开启;未设密码时启动自动生成一次性密码并打印到日志 |
 
 ## 六、明确不支持(超出当前范围,不是遗漏)
 

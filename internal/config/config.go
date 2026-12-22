@@ -161,7 +161,7 @@ func Default() Config {
 		},
 		WebSearch: WebSearchConfig{APIKeyEnv: "WOW_LLM_TAVILY_API_KEY"},
 		WebUI: WebUIConfig{
-			Enabled:          false,
+			Enabled:          true,
 			Listen:           ":8789",
 			Username:         "admin",
 			PasswordEnv:      "WOW_LLM_WEBUI_PASSWORD",

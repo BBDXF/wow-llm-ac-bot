@@ -1,15 +1,11 @@
-// Package webui is a small, dependency-free read+hot-reload dashboard for
-// the gateway: a "what is actually happening right now" view (recent
-// chat/ambient events and decisions, from internal/eventlog) plus a form to
-// change the handful of settings that are safe to change without a
-// restart (internal/config.Store's HotFields).
+// Package webui is a small, dependency-free dashboard for the gateway: a
+// "what is actually happening right now" view (recent chat/ambient events
+// and decisions, from internal/eventlog) plus a form that writes a few
+// settings back to config.yaml. Changes take effect only after the
+// gateway is restarted (the UI tells the user so) -- no live reload.
 //
-// Deliberately NOT a general admin panel: listen addresses, the LLM base
-// URL, the database DSN, SOAP/web_search settings etc. still require
-// editing config.yaml and restarting the process (see deploy/deploy.md).
-// Protected by HTTP Basic Auth; if no password is configured the server
-// refuses to start serving (see NewServer) rather than silently running
-// unauthenticated.
+// Protected by HTTP Basic Auth; cmd/gateway generates a one-off password
+// when none is configured, so it is never unauthenticated.
 package webui
 
 import (
@@ -89,7 +85,7 @@ button{padding:.4rem 1rem;width:fit-content}
 <h2>在线 LLM bot</h2>
 <ul id="bots"><li>加载中…</li></ul>
 
-<h2>运行时设置（无需重启）</h2>
+<h2>设置（保存后需重启 gateway 才生效）</h2>
 <form id="hotform">
   <label>reply_min_cooldown_seconds
     <input type="number" min="0" name="replyMinCooldownSeconds"></label>
@@ -141,7 +137,7 @@ document.getElementById('hotform').addEventListener('submit', async (ev) => {
     llmModel: f.llmModel.value,
   };
   const res = await fetch('/api/config', {method: 'POST', body: JSON.stringify(body)});
-  document.getElementById('status').textContent = res.ok ? '已保存' : '保存失败: ' + await res.text();
+  document.getElementById('status').textContent = res.ok ? '已写入 config.yaml。请重启 gateway(例如 systemctl restart wow-llm-gateway / docker restart <容器名>)使其生效' : '保存失败: ' + await res.text();
 });
 </script>
 </body></html>`))

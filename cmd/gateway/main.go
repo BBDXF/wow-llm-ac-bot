@@ -20,6 +20,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"log"
@@ -58,7 +60,11 @@ func main() {
 	// Store wraps cfg for the webui's hot-reload endpoint; its persistence
 	// path is only set when we actually loaded from a file, so running
 	// with built-in defaults never writes anything to disk.
-	cfgStore := config.NewStore(cfg, *configPath)
+	storePath := *configPath
+	if storePath == "" {
+		storePath = "config.yaml"
+	}
+	cfgStore := config.NewStore(cfg, storePath)
 
 	bridgeSrv := bridge.NewServer()
 
@@ -66,12 +72,6 @@ func main() {
 	ag := agent.New(llmClient, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)
 	ag.SetAmbientReplyProbability(cfg.Bot.AmbientReplyProbability)
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
-
-	// Applies whatever internal/webui's /api/config endpoint most recently
-	// wrote to cfgStore onto the live agent/llmClient. Polling rather than
-	// a callback keeps internal/webui decoupled from internal/agent and
-	// internal/llm (it only knows about *config.Store).
-	go pollHotFields(cfgStore, ag, llmClient)
 
 	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/
 	// "bot.event.ambient", ...) (see lua_scripts/llm_bridge_bot.lua)
@@ -120,7 +120,16 @@ func main() {
 	if cfg.WebUI.Enabled {
 		password := cfg.WebUI.Password()
 		if password == "" {
-			log.Fatalf("gateway: webui.enabled is true but no password is set (export %s)", firstNonEmpty(cfg.WebUI.PasswordEnv, "WOW_LLM_WEBUI_PASSWORD"))
+			// Default-on dashboard must never be open: generate a one-off
+			// password and print it so the operator can still log in.
+			buf := make([]byte, 8)
+			if _, err := rand.Read(buf); err != nil {
+				log.Fatalf("gateway: generating webui password: %v", err)
+			}
+			password = hex.EncodeToString(buf)
+			log.Printf("gateway: %s not set; generated a one-off webui password for this run: user=%q password=%q (set %s to make it stable)",
+				firstNonEmpty(cfg.WebUI.PasswordEnv, "WOW_LLM_WEBUI_PASSWORD"), cfg.WebUI.Username, password,
+				firstNonEmpty(cfg.WebUI.PasswordEnv, "WOW_LLM_WEBUI_PASSWORD"))
 		}
 		webuiSrv := webui.New(cfgStore, ag.EventLog, bridgeSrv, cfg.WebUI.Username, password)
 		webuiHTTP := &http.Server{Addr: cfg.WebUI.Listen, Handler: webuiSrv}
@@ -132,20 +141,6 @@ func main() {
 	}
 
 	waitForShutdown(servers...)
-}
-
-// pollHotFields applies internal/config.Store's hot-reloadable fields onto
-// the live agent and LLM client every few seconds. A short interval is
-// fine: this is a human clicking "save" in a browser, not a hot path.
-func pollHotFields(store *config.Store, ag *agent.Agent, llmClient *llm.OpenAIClient) {
-	ticker := time.NewTicker(3 * time.Second)
-	defer ticker.Stop()
-	for range ticker.C {
-		hf := store.HotFields()
-		ag.SetMinCooldown(time.Duration(hf.ReplyMinCooldownSeconds) * time.Second)
-		ag.SetAmbientReplyProbability(hf.AmbientReplyProbability)
-		llmClient.SetModel(hf.LLMModel)
-	}
 }
 
 func firstNonEmpty(values ...string) string {

@@ -57,11 +57,12 @@ web_search:
   api_key_env: "WOW_LLM_TAVILY_API_KEY"
 
 webui:
-  # Read-only dashboard (recent chat/ambient events) + hot-reload form for
-  # reply_min_cooldown_seconds / ambient_reply_probability / llm.model.
-  # Off by default: it exposes chat content and a config-write endpoint,
-  # so turning it on is a deliberate choice, protected by HTTP Basic Auth.
-  enabled: false
+  # Dashboard (recent chat/ambient events) + a form that edits
+  # reply_min_cooldown_seconds / ambient_reply_probability / llm.model and
+  # writes them to this file; restart the gateway for changes to apply.
+  # On by default. If the password env var below is unset, a random
+  # password is generated and printed in the log at startup.
+  enabled: true
   listen: ":8789"
   username: "admin"
   # Name of the env var holding the dashboard's Basic Auth password:
