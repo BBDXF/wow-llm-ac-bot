@@ -61,9 +61,6 @@ jobs:
             [ "$gm" = "3" ] && break; sleep 2
           done
           echo "gm level: $gm"
-          q "DESCRIBE acore_auth.account_access" || true
-          q "SELECT * FROM acore_auth.account_access" || true
-          q "SELECT id,username FROM acore_auth.account WHERE username IN ('PLAYER1','GM')" || true
           test "$gm" = "3" || { echo "GM account does not have level 3"; exit 1; }
           # random bots default to 40
           docker exec stack grep -E '^Playerbots\.(Min|Max)RandomBots' etc/modules/playerbots.conf

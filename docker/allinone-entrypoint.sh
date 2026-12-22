@@ -71,7 +71,16 @@ ensure_account() {  # name password [gmlevel]
   local upper="${name^^}"
   if [ "$(mysql_q "SELECT COUNT(*) FROM acore_auth.account WHERE username='${upper}'")" = "0" ]; then
     echo "account create ${name} ${pass}" >&3
-    [ -n "$level" ] && echo "account set gmlevel ${name} ${level} -1" >&3
+    if [ -n "$level" ]; then
+      # `account create` writes to the DB asynchronously; setting the level
+      # before the row exists makes AzerothCore record it for account id 0
+      # (observed in CI), so wait until the account is really there.
+      for _ in $(seq 1 30); do
+        [ "$(mysql_q "SELECT COUNT(*) FROM acore_auth.account WHERE username='${upper}'")" != "0" ] && break
+        sleep 1
+      done
+      echo "account set gmlevel ${name} ${level} -1" >&3
+    fi
     echo "[init] requested account ${name}${level:+ (GM level $level)}"
   fi
 }
