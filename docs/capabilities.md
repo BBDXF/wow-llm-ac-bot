@@ -92,8 +92,11 @@ title: "当前支持的功能清单"
   角色分配不同底层模型")
 - ❌ 真人喊话/公会频道/团队频道触发 bot 反应(只认悄悄话)
 - ❌ 除 kill/loot/zone_change 外的其他 ambient 事件(升级、死亡、复活、装备变更等)
-- ❌ 打包好的 Docker 镜像/一键离线部署包(目前只有源码 + `scripts/start.sh`;
-  见仓库 issue/讨论里关于 Docker 打包范围的说明)
+- ⚠️ gateway 的 Docker 镜像(`Dockerfile`,仅本仓库,不含 AzerothCore;本机
+  沙箱没有 Docker,未经实际 `docker build` 验证)
+- ❌ 把整个 AzerothCore 服务端(worldserver/authserver+地图数据+MySQL)也
+  打进同一个离线镜像/compose——需要先在 `AzerothCore-portable-builds` 仓库
+  新增镜像发布流程,是单独排期的后续工作,不在当前范围
 
 ## 七、如何验证某个功能在你的服务器上到底能不能用
 

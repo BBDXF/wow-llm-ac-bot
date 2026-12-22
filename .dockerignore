@@ -1,0 +1,6 @@
+# .dockerignore -- keep the build context small and avoid baking secrets
+# or local scratch files into the image.
+.git
+*.log
+/bin
+config.yaml

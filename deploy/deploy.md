@@ -49,6 +49,28 @@ gateway: bridge listening on :8787/bridge, mcp listening on :8788/mcp
 不带 `--config` 直接运行也可以,会使用内置默认值(等价于
 `config.example.yaml` 去掉 database.dsn 和真实 api key)。
 
+## Docker(仅 gateway,不含 AzerothCore 本身)
+
+```bash
+docker build -t wow-llm-gateway .
+docker run -d --name wow-llm-gateway \
+  -p 8787:8787 -p 8788:8788 -p 8789:8789 \
+  -e WOW_LLM_API_KEY=sk-... \
+  -v $(pwd)/config.yaml:/config.yaml:ro \
+  wow-llm-gateway -config /config.yaml
+```
+
+只打包本仓库的 gateway 二进制(`Dockerfile`,多阶段构建,最终镜像基于
+`distroless/static`,体积很小)。**不包含** AzerothCore/worldserver/地图数据——
+那部分继续按 `docs/repos.md` 里说的,跟随 `AzerothCore-portable-builds`
+仓库的产物单独部署、单独运行(该仓库目前只有一个按月触发、30 天过期的 CI
+build artifact,还没有发布 Docker 镜像;"整个服务端也打包进一个离线镜像"
+是后续单独排期的工作,不在这次范围内)。
+
+> 本机沙箱环境没有 Docker,这个 Dockerfile 未经实际 `docker build` 验证,
+> 只做了代码审查层面的检查(多阶段构建逻辑、`go.mod` 要求的 Go 版本与
+> `golang:1.25-alpine` 基础镜像匹配)。首次使用请确认能跑通。
+
 ## 统一启动脚本
 
 ```bash
