@@ -59,7 +59,7 @@ export REALM_ADDRESS=192.168.1.10                    # 游戏客户端连接用�
 docker compose up -d        # 使用仓库根目录的 docker-compose.yml
 ```
 
-- 镜像 `ghcr.io/bbdxf/wow-llm-ac-bot`:基于我们自己的 AC 镜像
+- 镜像 `ghcr.io/bbdxf/wow-llm-ac-bot`(**只在打 `v*` 版本 tag 后由 CI 构建发布**,标签为 `latest` 和对应版本号):基于我们自己的 AC 镜像
   (`ghcr.io/bbdxf/azerothcore-portable`,由 AzerothCore-portable-builds 仓库构建发布),
   叠加 gateway、`llm_bridge_bot.lua`、已启用 `LlmBridge` 的配置和统一入口。一个容器里同时跑
   MySQL、authserver、worldserver 和 gateway。
@@ -75,28 +75,6 @@ docker compose up -d        # 使用仓库根目录的 docker-compose.yml
 - 已在 CI 验证:镜像能启动、worldserver 完成初始化、AC 的 mod-llm-bridge 连上 gateway、Lua 脚本
   无加载错误、Web 界面默认凭据可登录且未带凭据返回 401。**未验证:** 真实游戏客户端连接、真实 LLM、
   数据库卷重启后保留数据。
-
-## Docker(仅 gateway,不含 AzerothCore 本身)
-
-```bash
-docker build -t wow-llm-gateway .
-docker run -d --name wow-llm-gateway \
-  -p 8787:8787 -p 8788:8788 -p 8789:8789 \
-  -e WOW_LLM_API_KEY=sk-... \
-  -v $(pwd)/config.yaml:/config.yaml:ro \
-  wow-llm-gateway -config /config.yaml
-```
-
-只打包本仓库的 gateway 二进制(`Dockerfile`,多阶段构建,最终镜像基于
-`distroless/static`,体积很小)。**不包含** AzerothCore/worldserver/地图数据——
-那部分继续按 `docs/repos.md` 里说的,跟随 `AzerothCore-portable-builds`
-仓库的产物单独部署、单独运行(该仓库目前只有一个按月触发、30 天过期的 CI
-build artifact,还没有发布 Docker 镜像;"整个服务端也打包进一个离线镜像"
-是后续单独排期的工作,不在这次范围内)。
-
-> 本机沙箱环境没有 Docker,这个 Dockerfile 未经实际 `docker build` 验证,
-> 只做了代码审查层面的检查(多阶段构建逻辑、`go.mod` 要求的 Go 版本与
-> `golang:1.25-alpine` 基础镜像匹配)。首次使用请确认能跑通。
 
 ## 统一启动脚本
 

@@ -88,7 +88,4 @@ FROM ${AC_IMAGE}
   + COPY config 模板 + 启动入口(同时拉起 MySQL/authserver/worldserver/gateway)
 ```
 
-(原计划,现已按此实现;CI 见 `.github/workflows/allinone.yml`)依赖顺序:先由 `AzerothCore-portable-builds` 发布带版本号的镜像(目前它只产出
-30 天过期的 CI artifact),本仓库再引用该镜像 tag 构建最终镜像并离线导出
-(`docker save`)。当前已有的 `Dockerfile` 只打包 gateway,是这个形态的前置步骤;
-最终镜像的 Dockerfile/入口脚本待基础镜像发布后再写,避免对不存在的镜像做猜测。
+(原计划,现已按此实现;CI 见 `.github/workflows/allinone.yml`)依赖顺序:`AzerothCore-portable-builds` 的 CI 发布基础镜像 `ghcr.io/bbdxf/azerothcore-portable`,本仓库再引用它构建最终镜像 `ghcr.io/bbdxf/wow-llm-ac-bot`(可 `docker save` 离线导出)。最终镜像**只在打 `v*` 版本 tag 后**由 CI 构建发布(普通提交只跑 Go CI)。本仓库不再单独发布 gateway-only 镜像。

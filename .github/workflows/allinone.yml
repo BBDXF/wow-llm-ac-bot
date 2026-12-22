@@ -1,10 +1,9 @@
 name: All-in-one image
 
 on:
+  # Built and published only when a version tag is pushed (git tag v0.1.0 && git push --tags).
   push:
-    branches: [main]
-    paths: ["docker/**", "lua_scripts/**", "cmd/**", "internal/**", "go.mod", "go.sum", "config.example.yaml", ".github/workflows/allinone.yml"]
-  workflow_dispatch:
+    tags: ["v*"]
 
 permissions:
   contents: read
@@ -77,5 +76,5 @@ jobs:
       - name: Push image
         run: |
           docker tag wow-llm-ac-bot:ci ghcr.io/bbdxf/wow-llm-ac-bot:latest
-          docker tag wow-llm-ac-bot:ci ghcr.io/bbdxf/wow-llm-ac-bot:${{ github.sha }}
+          docker tag wow-llm-ac-bot:ci ghcr.io/bbdxf/wow-llm-ac-bot:${{ github.ref_name }}
           docker push ghcr.io/bbdxf/wow-llm-ac-bot --all-tags

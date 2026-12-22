@@ -108,11 +108,9 @@ title: "当前支持的功能清单"
 - ❌ `wss://`(TLS WebSocket),目前只支持明文 `ws://`
 - ❌ multi-agent 多实例编排(架构上不阻塞,但没有现成代码/配置项去"给不同
   角色分配不同底层模型")
-- ❌ 真人喊话/公会频道/团队频道触发 bot 反应(只认悄悄话)
+- ❌ 喊话/公会/团队(raid)频道触发 bot 反应(只认悄悄话和小队聊天)
 - ❌ 除 kill/loot/zone_change 外的其他 ambient 事件(升级、死亡、复活、装备变更等)
-- ⚠️ gateway 的 Docker 镜像(`Dockerfile`,仅本仓库,不含 AzerothCore;本机
-  沙箱没有 Docker,未经实际 `docker build` 验证)
-- ✅ 一键镜像 `ghcr.io/bbdxf/wow-llm-ac-bot`(AC + gateway + Lua,`docker-compose.yml`),基础镜像 `ghcr.io/bbdxf/azerothcore-portable` 由 AzerothCore-portable-builds 仓库 CI 构建发布;CI 冒烟测试已覆盖"启动、AC 连上 gateway、Lua 无报错、Web 界面认证";真实客户端/真实 LLM/卷持久化未验证,见 deploy/deploy.md
+- ✅ 一键镜像 `ghcr.io/bbdxf/wow-llm-ac-bot`(AC + gateway + Lua,`docker-compose.yml`),基础镜像 `ghcr.io/bbdxf/azerothcore-portable` 由 AzerothCore-portable-builds 仓库 CI 构建发布;一键镜像**只在打 `v*` 版本 tag 后**构建发布;CI 冒烟测试已覆盖"启动、AC 连上 gateway、Lua 无报错、Web 界面认证";真实客户端/真实 LLM/卷持久化未验证,见 deploy/deploy.md
 
 ## 六点五、模拟测试(`cmd/simulate`)
 
