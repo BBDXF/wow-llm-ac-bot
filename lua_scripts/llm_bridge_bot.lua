@@ -19,7 +19,7 @@
       AC -> gateway  RpcEmit("bot.event.party", {botGuid, from, text, addressed, groupId})
                      -- a human spoke in party chat; one event per LLM-enabled bot in
                      -- that group. `addressed` = message mentions the bot's name.
-                     -- The gateway treats unaddressed ones as optional (gated).
+                     -- The gateway forwards every line to the model; the prompt decides.
       gateway -> AC  RpcRegisterNotification("bot.say", {botGuid, text, channel})
                      -- the agent decided to reply; channel is "whisper" (default,
                      -- back to the last whisperer) or "party"
@@ -197,11 +197,9 @@ end)
 
 --------------------------------------------------------------------------
 -- Party chat: a human speaks in the group; every LLM-enabled bot in that
--- group gets an event with `addressed` (name mentioned). Whether anyone
--- actually replies is the gateway's call -- unaddressed party chatter is
--- optional there (probability + per-group throttle), because bots also
--- natively parse party chat as commands (mod-playerbots HandleCommand)
--- and most lines are not for the LLM at all.
+-- group gets an event with `addressed` (name mentioned). No filtering here
+-- or in the gateway: the model sees every line and the system prompt's
+-- recommended behavior decides whether it answers (silence is allowed).
 --------------------------------------------------------------------------
 
 -- PLAYER_EVENT_ON_GROUP_CHAT = 20, signature:

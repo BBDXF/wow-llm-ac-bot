@@ -24,7 +24,6 @@ import (
 	"fmt"
 	"log"
 	"math/rand"
-	"strings"
 	"sync"
 	"time"
 
@@ -106,21 +105,12 @@ type Agent struct {
 	// fine (no-op) and is what every test that doesn't care about it gets.
 	EventLog *eventlog.Log
 
-	// PartyUnaddressedProbability is the chance that a party line NOT naming
-	// this bot is evaluated at all (0 = bots only answer when named).
-	// PartyGroupCooldown allows at most one unaddressed evaluation per
-	// group per window, so five bots don't all chime in on one line.
-	// Set both before the bridge starts delivering events.
-	PartyUnaddressedProbability float64
-	PartyGroupCooldown          time.Duration
-
 	rand randSource
 
 	mu                      sync.Mutex
 	minCooldown             time.Duration
 	ambientReplyProbability float64
 	lastSaid                map[uint32]time.Time
-	groupLast               map[string]time.Time
 }
 
 func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
@@ -130,7 +120,6 @@ func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
 		minCooldown: minCooldown,
 		rand:        globalRand{},
 		lastSaid:    map[uint32]time.Time{},
-		groupLast:   map[string]time.Time{},
 	}
 }
 
@@ -216,20 +205,17 @@ func (a *Agent) HandleAmbientEvent(params json.RawMessage) {
 	}
 }
 
-// HandlePartyEvent is the entry point for "bot.event.party". Addressed
-// lines are always evaluated (the model can still choose silence);
-// unaddressed lines are optional: command-looking lines are dropped, then
-// a probability gate and a per-group throttle apply BEFORE any model call.
+// HandlePartyEvent is the entry point for "bot.event.party". Every party
+// line goes to every LLM-enabled bot's model, with no gateway-side
+// probability/throttle: the system prompt describes the recommended
+// behavior and the model chooses bot_say or no_action. The only hard
+// guard is the per-bot minimum cooldown inside decide().
 func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 	var ev PartyEvent
 	if err := json.Unmarshal(params, &ev); err != nil {
 		log.Printf("agent: malformed bot.event.party payload, dropping: %v", err)
 		return
 	}
-	if !ev.Addressed && !a.admitUnaddressedParty(ev) {
-		return
-	}
-
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindPartyIn, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -237,37 +223,6 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 	if err := a.decide(ctx, ev.BotGuid, BuildPartyUserMessage(ev), channelParty); err != nil {
 		log.Printf("agent: handling party event for bot %d failed: %v", ev.BotGuid, err)
 	}
-}
-
-func (a *Agent) admitUnaddressedParty(ev PartyEvent) bool {
-	if a.PartyUnaddressedProbability <= 0 || looksLikeCommand(ev.Text) {
-		return false
-	}
-	if a.rand.Float64() >= a.PartyUnaddressedProbability {
-		return false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if last, ok := a.groupLast[ev.GroupID]; ok && time.Since(last) < a.PartyGroupCooldown {
-		return false
-	}
-	a.groupLast[ev.GroupID] = time.Now()
-	return true
-}
-
-// looksLikeCommand is a cheap pre-filter for lines mod-playerbots handles
-// natively as commands ("+tank", "@dps follow", "!x", "/..."): not worth a
-// model call. Bare words like "follow" are left to the prompt.
-func looksLikeCommand(text string) bool {
-	text = strings.TrimSpace(text)
-	if len([]rune(text)) < 2 {
-		return true
-	}
-	switch text[0] {
-	case '+', '-', '@', '!', '.', '/', '#':
-		return true
-	}
-	return false
 }
 
 // DecideChat runs one full decision cycle for a single chat event.

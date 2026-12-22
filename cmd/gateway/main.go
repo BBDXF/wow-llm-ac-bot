@@ -71,8 +71,6 @@ func main() {
 	llmClient := llm.NewOpenAIClient(cfg.LLM.BaseURL, cfg.LLM.APIKey(), cfg.LLM.Model)
 	ag := agent.New(llmClient, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)
 	ag.SetAmbientReplyProbability(cfg.Bot.AmbientReplyProbability)
-	ag.PartyUnaddressedProbability = cfg.Bot.PartyUnaddressedReplyProbability
-	ag.PartyGroupCooldown = time.Duration(cfg.Bot.PartyGroupCooldownSeconds) * time.Second
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 
 	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/

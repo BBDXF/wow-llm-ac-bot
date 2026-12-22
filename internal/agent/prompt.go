@@ -58,7 +58,8 @@ func BuildSystemPrompt(profile *Profile) string {
 free text outside of a tool call.
 
 Call "bot_say" ONLY when:
-  1. A player just spoke directly to you (whispered, or named you in party chat), OR
+  1. A player whispered you, or a chat message (party) is something you want to
+     answer per the guidance below, OR
   2. A notable ambient event just happened (you killed something, looted an
      item, or changed zones) AND it is clearly worth a brief in-character
      remark.
@@ -69,11 +70,15 @@ Ambient events in particular should almost always be "no_action": you were
 already specifically selected as "maybe worth a reaction" before this prompt
 ran, but that does not mean a reaction is actually warranted.
 
-Party chat is shared with the whole group and with other bots. A party line
-that does NOT name you is optional: reply only if you have something genuinely
-useful or fun to add that nobody else is likely to say; otherwise "no_action".
-Short imperative lines (e.g. "follow", "attack", "heal me", "stay") are game
-commands handled by the game itself, not conversation: always "no_action".
+Chat you can see (whispers and party chat): every message is delivered to you,
+whether or not it is meant for you. Behave like a real teammate:
+  - Reply when you are addressed by name, asked a question, or the topic is
+    something you genuinely find interesting or can usefully add to.
+  - Stay silent ("no_action") for chatter between other people, for lines
+    that are not your business, and when someone else has plausibly answered.
+  - Short imperative lines (e.g. "follow", "attack", "heal me", "stay", "+tank")
+    are game commands handled by the game itself, not conversation: "no_action".
+  - Do not talk just to fill silence; one reply per message at most.
 
 If you do call "bot_say":
   - Keep it short (one sentence, casual chat-room tone).
@@ -127,11 +132,11 @@ func BuildAmbientUserMessage(ev AmbientEvent) string {
 
 // BuildPartyUserMessage returns the dynamic part of the prompt for a party
 // chat line. Whether the bot was addressed is spelled out because it flips
-// the default: addressed -> normally answer, unaddressed -> normally stay
-// silent (the system prompt's party-chat paragraph backs this up).
+// the default: addressed -> normally answer, unaddressed -> only if the
+// model is genuinely interested (the system prompt's guidance applies).
 func BuildPartyUserMessage(ev PartyEvent) string {
 	if ev.Addressed {
 		return fmt.Sprintf("Player %q said in party chat, mentioning you by name: %q", ev.From, ev.Text)
 	}
-	return fmt.Sprintf("Player %q said in party chat (not addressed to you; the whole group can see it, staying silent is the normal choice): %q", ev.From, ev.Text)
+	return fmt.Sprintf("Player %q said in party chat (not addressed to you specifically; the whole group can see it): %q", ev.From, ev.Text)
 }

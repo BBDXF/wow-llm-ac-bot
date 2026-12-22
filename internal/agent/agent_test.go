@@ -272,40 +272,14 @@ func TestPartyAddressedAlwaysEvaluatedAndRepliesInParty(t *testing.T) {
 	}
 }
 
-func TestPartyUnaddressedSilentByDefault(t *testing.T) {
-	fl := &fakeLLM{toolName: "bot_say", toolArgs: `{"text":"hi"}`}
-	a := New(fl, &fakeBridge{}, 0)
-
-	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "nice weather", GroupID: "g"}))
-
-	if fl.calls != 0 {
-		t.Fatalf("unaddressed party chat must not call the model by default, got %d", fl.calls)
-	}
-}
-
-func TestPartyUnaddressedGroupThrottleAllowsOneBot(t *testing.T) {
+func TestPartyUnaddressedAlsoReachesModel(t *testing.T) {
 	fl := &fakeLLM{toolName: "no_action"}
 	a := New(fl, &fakeBridge{}, 0)
-	a.PartyUnaddressedProbability = 0.5
-	a.PartyGroupCooldown = time.Minute
-	a.rand = &fakeRand{values: []float64{0.1, 0.1, 0.1}}
 
 	for bot := uint32(1); bot <= 3; bot++ {
 		a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: bot, From: "Bob", Text: "anyone seen the boss?", GroupID: "g"}))
 	}
-	if fl.calls != 1 {
-		t.Fatalf("expected only one bot per group to evaluate, got %d", fl.calls)
-	}
-}
-
-func TestPartyUnaddressedCommandLookingLinesDropped(t *testing.T) {
-	fl := &fakeLLM{toolName: "no_action"}
-	a := New(fl, &fakeBridge{}, 0)
-	a.PartyUnaddressedProbability = 1
-	a.rand = &fakeRand{values: []float64{0}}
-
-	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "+tank", GroupID: "g"}))
-	if fl.calls != 0 {
-		t.Fatalf("command-looking line should not reach the model")
+	if fl.calls != 3 {
+		t.Fatalf("expected every bot's model to see the line (no gateway-side gating), got %d calls", fl.calls)
 	}
 }

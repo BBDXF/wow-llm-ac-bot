@@ -28,7 +28,7 @@ title: "当前支持的功能清单"
 
 | 事件 | 状态 | 门控方式 |
 |---|---|---|
-| 真人小队聊天 | ⚠️ | 报了名字的(`addressed`)必评估、模型仍可选择沉默;**没点名的默认是"非必须发言"**:先丢掉命令式文本(`+tank`、`@dps`、`!x` 等),再过概率门控(`bot.party_unaddressed_reply_probability`,默认 0.1),再过每队伍冷却(`party_group_cooldown_seconds`,默认 30 秒,同一队伍同一窗口只让一个 bot 评估),最后 system prompt 也要求"没点名就默认 no_action"。回复走小队频道 |
+| 真人小队聊天 | ⚠️ | **每条都交给每个启用的 bot 的 LLM**,gateway 不做概率/队伍冷却/随机延迟;是否回复完全由 system prompt 里描述的推荐行为(被点名/被提问/感兴趣才回,命令式短句、他人闲聊保持沉默)+ 模型自己判断;唯一硬限制是每 bot 最小发言间隔(`reply_min_cooldown_seconds`)。回复走小队频道。代价:每句话 N 次 LLM 调用 |
 | 真人悄悄话 bot | ⚠️ | 总是交给 LLM 判断(可能仍选择沉默),不做概率抽样 |
 | bot 击杀生物 | ⚠️ | 先过概率门控(`bot.ambient_reply_probability`,**默认 0 = 完全关闭**),抽中才会调用模型 |
 | bot 拾取物品 | ⚠️ | 同上 |
