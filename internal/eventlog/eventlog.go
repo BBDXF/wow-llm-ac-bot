@@ -32,6 +32,7 @@ const (
 	// KindDelivery: AC report of a bot.say attempt (Text=detail; Error if failed).
 	KindDelivery     Kind = "delivery"
 	KindCooldownSkip Kind = "cooldown_skip" // ambient remark suppressed by the per-bot cooldown
+	KindFiltered     Kind = "filtered"      // player line kept away from the model (see agent/filter.go)
 	KindError        Kind = "error"         // a decision failed (LLM/RPC error, queue shed, ...)
 )
 

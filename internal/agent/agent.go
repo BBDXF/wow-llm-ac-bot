@@ -132,7 +132,9 @@ type Agent struct {
 	history                 map[uint32][]historyLine // per-bot party transcript since joining
 	botGroup                map[uint32]string        // bot -> group id last seen in party chat
 	states                  map[uint32]cachedState   // bot -> self/party review, fetched lazily
-	names                   map[uint32]string        // bot guid -> character name (for the dashboard)
+	// RequireCJK drops non-Chinese-leading player lines before the model (see filter.go).
+	RequireCJK bool
+	names      map[uint32]string // bot guid -> character name (for the dashboard)
 }
 
 type cachedState struct {
@@ -201,6 +203,10 @@ func (a *Agent) HandleChatEvent(params json.RawMessage) {
 		return
 	}
 
+	if ok, why := ShouldForwardToModel(ev.Text, a.RequireCJK); !ok {
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindFiltered, Channel: channelWhisper, BotGuid: ev.BotGuid, From: ev.From, Text: why + ": " + ev.Text})
+		return
+	}
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindChatIn, Channel: channelWhisper, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -253,6 +259,10 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 		return
 	}
 
+	if ok, why := ShouldForwardToModel(ev.Text, a.RequireCJK); !ok {
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindFiltered, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: why + ": " + ev.Text})
+		return
+	}
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindPartyIn, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 	prior := a.recordPartyLine(ev)
 

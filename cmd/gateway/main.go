@@ -116,6 +116,7 @@ func main() {
 	ag.ContextTokens = contextTokens
 	ag.ContextResetRatio = cfg.Bot.ContextResetRatio
 	ag.HistoryLines = cfg.Bot.PartyHistoryLines
+	ag.RequireCJK = cfg.Bot.RequireCJK
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 
 	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/
