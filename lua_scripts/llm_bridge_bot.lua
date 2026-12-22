@@ -20,6 +20,8 @@
                      -- a human spoke in party chat; one event per LLM-enabled bot in
                      -- that group. `addressed` = message mentions the bot's name.
                      -- The gateway forwards every line to the model; the prompt decides.
+      AC -> gateway  RpcEmit("bot.say_result", {botGuid, channel, ok, detail})
+                     -- outcome of every bot.say delivery attempt, shown on the dashboard
       AC -> gateway  RpcEmit("bot.event.session_reset", {botGuid})
                      -- bot joined/left a group: gateway drops its party-chat transcript
       gateway -> AC  RpcRegisterNotification("bot.say", {botGuid, text, channel})
@@ -27,88 +29,9 @@
                      -- back to the last whisperer) or "party"
       gateway -> AC  RpcRegisterHandler("bot.query.profile", {botGuid})
                      -- returns {class, race, name, isTank, isHealer, isDps}
-      gateway -> AC  -- bot.query.state: the bot's own review of its condition, gear, bags and
--- party, fetched by the gateway at the start of a session so the model speaks
--- from facts instead of inventing inventory. Every read is pcall-guarded:
--- a missing method must drop one field, not fail the whole reply.
-local function safe(fn, default)
-    local ok, v = pcall(fn)
-    if ok and v ~= nil then
-        return v
-    end
-    return default
-end
-
-local function itemInfo(item)
-    return {
-        name = safe(function() return item:GetName() end, "?"),
-        count = safe(function() return item:GetCount() end, 1),
-        quality = safe(function() return item:GetQuality() end, 1),
-        itemLevel = safe(function() return item:GetItemLevel() end, 0),
-    }
-end
-
-RpcRegisterHandler("bot.query.state", function(args)
-    local bot = botPlayerByGuid[args.botGuid]
-    if not isBotStillValid(bot) then
-        error("bot " .. tostring(args.botGuid) .. " not available")
-    end
-
-    local state = {
-        level = safe(function() return bot:GetLevel() end, 0),
-        health = safe(function() return bot:GetHealth() end, 0),
-        maxHealth = safe(function() return bot:GetMaxHealth() end, 0),
-        gold = math.floor(safe(function() return bot:GetCoinage() end, 0) / 10000),
-        zoneId = safe(function() return bot:GetZoneId() end, 0),
-        equipped = {},
-        bags = {},
-        members = {},
-    }
-
-    -- Equipment slots 0..18 (head .. ranged/relic).
-    for slot = 0, 18 do
-        local item = safe(function() return bot:GetEquippedItemBySlot(slot) end, nil)
-        if item then
-            table.insert(state.equipped, itemInfo(item))
-        end
-    end
-
-    -- Backpack: bag 255, slots 23..38. Capped so the prompt stays small.
-    for slot = 23, 38 do
-        if #state.bags >= 24 then break end
-        local item = safe(function() return bot:GetItemByPos(255, slot) end, nil)
-        if item then
-            table.insert(state.bags, itemInfo(item))
-        end
-    end
-
-    local group = safe(function() return bot:GetGroup() end, nil)
-    if group then
-        for _, member in ipairs(safe(function() return group:GetMembers() end, {})) do
-            if member ~= bot and #state.members < 40 then
-                local role = ""
-                if safe(function() return member:IsTank() end, false) then
-                    role = "tank"
-                elseif safe(function() return member:IsHealer() end, false) then
-                    role = "healer"
-                elseif safe(function() return member:IsDps() end, false) then
-                    role = "dps"
-                end
-                table.insert(state.members, {
-                    name = safe(function() return member:GetName() end, "?"),
-                    class = safe(function() return member:GetClass() end, 0),
-                    race = safe(function() return member:GetRace() end, 0),
-                    level = safe(function() return member:GetLevel() end, 0),
-                    role = role,
-                })
-            end
-        end
-    end
-
-    return state
-end)
-
-RpcRegisterHandler("bot.list_active", {})
+      gateway -> AC  RpcRegisterHandler("bot.query.state", {botGuid})
+                     -- returns {level, health, maxHealth, gold, zoneId, equipped[], bags[], members[]}
+      gateway -> AC  RpcRegisterHandler("bot.list_active", {})
                      -- returns [{botGuid, name, class, race}, ...]
 
     IMPORTANT -- needs on-server verification before relying on it:
@@ -231,35 +154,63 @@ RegisterPlayerEvent(19, function(event, player, msg, Type, lang, receiver)
     botPlayerByGuid[botGuid] = receiver
     lastWhisperFrom[botGuid] = player:GetName()
 
+    print(string.format("[LlmBridgeBot] whisper from %s to LLM bot %s -> gateway", player:GetName(), receiver:GetName()))
     RpcEmit("bot.event.chat", { botGuid = botGuid, from = player:GetName(), text = msg })
 end)
 
-RpcRegisterNotification("bot.say", function(args)
-    local botGuid = args.botGuid
+-- Every delivery attempt is both printed to the worldserver log AND reported
+-- back to the gateway ("bot.say_result"), which shows it on the dashboard.
+-- Without this, a reply that the gateway produced but the game silently failed
+-- to show is impossible to tell apart from "the LLM said nothing".
+local function reportDelivery(botGuid, channel, ok, detail)
+    print(string.format("[LlmBridgeBot] bot.say guid=%s channel=%s -> %s: %s",
+        tostring(botGuid), tostring(channel), ok and "OK" or "FAILED", tostring(detail)))
+    RpcEmit("bot.say_result", { botGuid = botGuid, channel = channel, ok = ok, detail = detail })
+end
+
+local function deliverSay(botGuid, channel, text)
     local bot = botPlayerByGuid[botGuid]
+    if bot == nil then
+        return false, "bot guid " .. tostring(botGuid) .. " is not in the script's cache (the bot was never enabled/seen by this script)"
+    end
     if not isBotStillValid(bot) then
-        print("[LlmBridgeBot] bot.say for guid=" .. tostring(botGuid) .. " dropped: bot not available")
-        return
+        return false, "bot object is no longer valid (logged out / being removed from world)"
     end
-
-    local mgr = GetPlayerbotsMgr()
-    local botAI = mgr:GetPlayerbotAI(bot)
+    local botAI = GetPlayerbotsMgr():GetPlayerbotAI(bot)
     if not botAI then
-        print("[LlmBridgeBot] bot.say for guid=" .. tostring(botGuid) .. " dropped: no PlayerbotAI")
-        return
+        return false, "GetPlayerbotAI returned nil: this player is not a playerbot"
     end
 
-    if args.channel == "party" then
-        botAI:SayToParty(args.text)
-        return
+    if channel == "party" then
+        if botAI:SayToParty(text) then
+            return true, "SayToParty ok (as " .. bot:GetName() .. ")"
+        end
+        return false, "SayToParty returned false: bot " .. bot:GetName() .. " is not in a group"
     end
 
     local receiverName = lastWhisperFrom[botGuid]
     if not receiverName then
-        print("[LlmBridgeBot] bot.say for guid=" .. tostring(botGuid) .. " dropped: no known whisper target")
+        return false, "no known whisper target for this bot (nobody whispered it since the script loaded)"
+    end
+    if botAI:Whisper(text, receiverName) then
+        return true, "Whisper ok (" .. bot:GetName() .. " -> " .. receiverName .. ")"
+    end
+    return false, "Whisper returned false: player '" .. receiverName .. "' not found online"
+end
+
+RpcRegisterNotification("bot.say", function(args)
+    local botGuid = args.botGuid
+    local channel = args.channel or "whisper"
+    print(string.format("[LlmBridgeBot] bot.say received: guid=%s channel=%s text=%q",
+        tostring(botGuid), tostring(channel), tostring(args.text)))
+
+    local okCall, ok, detail = pcall(deliverSay, botGuid, channel, args.text)
+    if not okCall then
+        -- A Lua/API error (e.g. a method that does not exist on this build).
+        reportDelivery(botGuid, channel, false, "Lua error: " .. tostring(ok))
         return
     end
-    botAI:Whisper(args.text, receiverName)
+    reportDelivery(botGuid, channel, ok, detail)
 end)
 
 RpcRegisterHandler("bot.query.profile", function(args)
@@ -268,6 +219,87 @@ RpcRegisterHandler("bot.query.profile", function(args)
         error("bot " .. tostring(args.botGuid) .. " not available")
     end
     return botProfile(bot)
+end)
+
+-- bot.query.state: the bot's own review of its condition, gear, bags and
+-- party, fetched by the gateway at the start of a session so the model speaks
+-- from facts instead of inventing inventory. Every read is pcall-guarded:
+-- a missing method must drop one field, not fail the whole reply.
+local function safe(fn, default)
+    local ok, v = pcall(fn)
+    if ok and v ~= nil then
+        return v
+    end
+    return default
+end
+
+local function itemInfo(item)
+    return {
+        name = safe(function() return item:GetName() end, "?"),
+        count = safe(function() return item:GetCount() end, 1),
+        quality = safe(function() return item:GetQuality() end, 1),
+        itemLevel = safe(function() return item:GetItemLevel() end, 0),
+    }
+end
+
+RpcRegisterHandler("bot.query.state", function(args)
+    local bot = botPlayerByGuid[args.botGuid]
+    if not isBotStillValid(bot) then
+        error("bot " .. tostring(args.botGuid) .. " not available")
+    end
+
+    local state = {
+        level = safe(function() return bot:GetLevel() end, 0),
+        health = safe(function() return bot:GetHealth() end, 0),
+        maxHealth = safe(function() return bot:GetMaxHealth() end, 0),
+        gold = math.floor(safe(function() return bot:GetCoinage() end, 0) / 10000),
+        zoneId = safe(function() return bot:GetZoneId() end, 0),
+        equipped = {},
+        bags = {},
+        members = {},
+    }
+
+    -- Equipment slots 0..18 (head .. ranged/relic).
+    for slot = 0, 18 do
+        local item = safe(function() return bot:GetEquippedItemBySlot(slot) end, nil)
+        if item then
+            table.insert(state.equipped, itemInfo(item))
+        end
+    end
+
+    -- Backpack: bag 255, slots 23..38. Capped so the prompt stays small.
+    for slot = 23, 38 do
+        if #state.bags >= 24 then break end
+        local item = safe(function() return bot:GetItemByPos(255, slot) end, nil)
+        if item then
+            table.insert(state.bags, itemInfo(item))
+        end
+    end
+
+    local group = safe(function() return bot:GetGroup() end, nil)
+    if group then
+        for _, member in ipairs(safe(function() return group:GetMembers() end, {})) do
+            if member ~= bot and #state.members < 40 then
+                local role = ""
+                if safe(function() return member:IsTank() end, false) then
+                    role = "tank"
+                elseif safe(function() return member:IsHealer() end, false) then
+                    role = "healer"
+                elseif safe(function() return member:IsDps() end, false) then
+                    role = "dps"
+                end
+                table.insert(state.members, {
+                    name = safe(function() return member:GetName() end, "?"),
+                    class = safe(function() return member:GetClass() end, 0),
+                    race = safe(function() return member:GetRace() end, 0),
+                    level = safe(function() return member:GetLevel() end, 0),
+                    role = role,
+                })
+            end
+        end
+    end
+
+    return state
 end)
 
 RpcRegisterHandler("bot.list_active", function(args)
@@ -306,6 +338,7 @@ RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
     local lowerMsg = string.lower(msg)
     local groupId = group:GetLeaderGUID() and tostring(group:GetLeaderGUID()) or "0"
 
+    local notified = 0
     for _, member in ipairs(group:GetMembers()) do
         local botGuid = member:GetGUIDLow()
         if llmEnabledBots[botGuid] and member ~= player then
@@ -319,8 +352,12 @@ RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
                 addressed = addressed,
                 groupId = groupId,
             })
+            notified = notified + 1
         end
     end
+    print(string.format("[LlmBridgeBot] party chat from %s: forwarded to the gateway for %d LLM-enabled bot(s)%s",
+        player:GetName(), notified,
+        notified == 0 and " (none: no bot in this group is LLM-enabled -- a bot is enabled when it JOINS a group after this script loaded, or via whisper '!llm on')" or ""))
 end)
 
 --------------------------------------------------------------------------

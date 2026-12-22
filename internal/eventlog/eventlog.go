@@ -29,6 +29,8 @@ const (
 	// KindDecision is the debugging trace of one model call: the exact
 	// prompts sent, the tool chosen, latency. Paired with a bot_say/no_action.
 	KindDecision Kind = "decision"
+	// KindDelivery: AC report of a bot.say attempt (Text=detail; Error if failed).
+	KindDelivery Kind = "delivery"
 	KindError    Kind = "error" // a decision failed (LLM/RPC error, queue shed, ...)
 )
 

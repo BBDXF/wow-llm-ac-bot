@@ -126,6 +126,7 @@ func main() {
 	bridgeSrv.RegisterNotificationHandler("bot.event.ambient", ag.HandleAmbientEvent)
 	bridgeSrv.RegisterNotificationHandler("bot.event.party", ag.HandlePartyEvent)
 	bridgeSrv.RegisterNotificationHandler("bot.event.session_reset", ag.HandleSessionReset)
+	bridgeSrv.RegisterNotificationHandler("bot.say_result", ag.HandleSayResult)
 
 	mcpSrv := mcpserver.NewServer()
 	mcpserver.RegisterBotTools(mcpSrv, bridgeSrv)
@@ -180,6 +181,14 @@ func main() {
 		}
 		webuiSrv := webui.New(cfgStore, ag.EventLog, bridgeSrv, cfg.WebUI.Username, password)
 		webuiSrv.SetLines(logLines)
+		webuiSrv.SetSay(func(botGuid uint32, channel, text string) error {
+			text = mcpserver.SanitizeOutboundText(text)
+			if text == "" {
+				return errors.New("text is empty after sanitization")
+			}
+			ag.EventLog.Add(eventlog.Entry{Kind: eventlog.KindBotSay, Channel: channel, BotGuid: botGuid, From: "dashboard-test", Text: text})
+			return bridgeSrv.Notify("bot.say", map[string]any{"botGuid": botGuid, "text": text, "channel": channel})
+		})
 		webuiSrv.SetStatus(func() map[string]any {
 			active, waiting := limited.Stats()
 			hf := cfgStore.HotFields()

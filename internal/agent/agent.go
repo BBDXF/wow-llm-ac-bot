@@ -287,6 +287,30 @@ func (a *Agent) HandleSessionReset(params json.RawMessage) {
 	a.mu.Unlock()
 }
 
+// HandleSayResult implements "bot.say_result": AC's report of whether a
+// bot.say actually reached the game. Logged and shown on the dashboard so
+// "gateway replied but nothing in game" is diagnosable.
+func (a *Agent) HandleSayResult(params json.RawMessage) {
+	var ev struct {
+		BotGuid uint32 `json:"botGuid"`
+		Channel string `json:"channel"`
+		OK      bool   `json:"ok"`
+		Detail  string `json:"detail"`
+	}
+	if err := json.Unmarshal(params, &ev); err != nil {
+		log.Printf("agent: malformed bot.say_result payload, dropping: %v", err)
+		return
+	}
+	entry := eventlog.Entry{Kind: eventlog.KindDelivery, Channel: ev.Channel, BotGuid: ev.BotGuid, Text: ev.Detail}
+	if ev.OK {
+		log.Printf("agent: AC delivered bot.say for bot %d (%s): %s", ev.BotGuid, ev.Channel, ev.Detail)
+	} else {
+		entry.Error = ev.Detail
+		log.Printf("agent: AC FAILED to deliver bot.say for bot %d (%s): %s", ev.BotGuid, ev.Channel, ev.Detail)
+	}
+	a.logEvent(entry)
+}
+
 // recordPartyLine returns the bot's transcript BEFORE this line (so the
 // prompt can show "history" and "latest" separately), then appends it.
 func (a *Agent) recordPartyLine(ev PartyEvent) []historyLine {
@@ -415,6 +439,7 @@ func (a *Agent) decideInner(ctx context.Context, botGuid uint32, userMessage, fa
 		if err := a.Bridge.Notify("bot.say", map[string]any{"botGuid": botGuid, "text": text, "channel": channel}); err != nil {
 			return fmt.Errorf("forwarding bot.say to AC: %w", err)
 		}
+		log.Printf("agent: bot %d (%s) -> AC bot.say: %q", botGuid, channel, text)
 		a.markSaid(botGuid)
 		if channel == channelParty {
 			name := "a teammate bot"
