@@ -21,6 +21,12 @@ gateway(WebSocket/JSON-RPC 桥接服务端)+ MCP Server + LLM Agent。
 [`docs/design.md`](docs/design.md) 是全部调研结论、架构决策和分阶段执行计划
 (十节,含已完成的阶段 0-5)。
 
+## 当前支持的功能清单
+
+[`docs/capabilities.md`](docs/capabilities.md)——不想看设计推导过程,只想知道
+"现在到底能做什么、不能做什么"看这份就够了,按状态(已验证/待验证/明确不
+支持)分类列出全部 MCP 工具、事件门控、启用方式等。
+
 ## 目录结构
 
 ```
