@@ -256,3 +256,56 @@ func containsAll(s string, subs ...string) bool {
 	}
 	return true
 }
+
+func TestPartyAddressedAlwaysEvaluatedAndRepliesInParty(t *testing.T) {
+	fl := &fakeLLM{toolName: "bot_say", toolArgs: `{"text":"on it"}`}
+	fb := &fakeBridge{}
+	a := New(fl, fb, 0) // unaddressed probability zero: must not matter
+
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "Alice, ready?", Addressed: true, GroupID: "g"}))
+
+	if fl.calls != 1 || len(fb.notified) != 1 {
+		t.Fatalf("expected 1 model call and 1 notification, got %d/%d", fl.calls, len(fb.notified))
+	}
+	if fb.notified[0]["params"].(map[string]any)["channel"] != "party" {
+		t.Fatalf("expected party channel, got %v", fb.notified[0])
+	}
+}
+
+func TestPartyUnaddressedSilentByDefault(t *testing.T) {
+	fl := &fakeLLM{toolName: "bot_say", toolArgs: `{"text":"hi"}`}
+	a := New(fl, &fakeBridge{}, 0)
+
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "nice weather", GroupID: "g"}))
+
+	if fl.calls != 0 {
+		t.Fatalf("unaddressed party chat must not call the model by default, got %d", fl.calls)
+	}
+}
+
+func TestPartyUnaddressedGroupThrottleAllowsOneBot(t *testing.T) {
+	fl := &fakeLLM{toolName: "no_action"}
+	a := New(fl, &fakeBridge{}, 0)
+	a.PartyUnaddressedProbability = 0.5
+	a.PartyGroupCooldown = time.Minute
+	a.rand = &fakeRand{values: []float64{0.1, 0.1, 0.1}}
+
+	for bot := uint32(1); bot <= 3; bot++ {
+		a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: bot, From: "Bob", Text: "anyone seen the boss?", GroupID: "g"}))
+	}
+	if fl.calls != 1 {
+		t.Fatalf("expected only one bot per group to evaluate, got %d", fl.calls)
+	}
+}
+
+func TestPartyUnaddressedCommandLookingLinesDropped(t *testing.T) {
+	fl := &fakeLLM{toolName: "no_action"}
+	a := New(fl, &fakeBridge{}, 0)
+	a.PartyUnaddressedProbability = 1
+	a.rand = &fakeRand{values: []float64{0}}
+
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "+tank", GroupID: "g"}))
+	if fl.calls != 0 {
+		t.Fatalf("command-looking line should not reach the model")
+	}
+}

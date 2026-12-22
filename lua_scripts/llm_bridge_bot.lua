@@ -16,8 +16,13 @@
       AC -> gateway  RpcEmit("bot.event.trade_decision", {botGuid, otherName, allowed})
                      -- observability only (stage 5) -- the actual allow/deny
                      -- decision is made synchronously in Lua, see "Trade" section
-      gateway -> AC  RpcRegisterNotification("bot.say", {botGuid, text})
-                     -- the agent decided to reply; whisper it back
+      AC -> gateway  RpcEmit("bot.event.party", {botGuid, from, text, addressed, groupId})
+                     -- a human spoke in party chat; one event per LLM-enabled bot in
+                     -- that group. `addressed` = message mentions the bot's name.
+                     -- The gateway treats unaddressed ones as optional (gated).
+      gateway -> AC  RpcRegisterNotification("bot.say", {botGuid, text, channel})
+                     -- the agent decided to reply; channel is "whisper" (default,
+                     -- back to the last whisperer) or "party"
       gateway -> AC  RpcRegisterHandler("bot.query.profile", {botGuid})
                      -- returns {class, race, name, isTank, isHealer, isDps}
       gateway -> AC  RpcRegisterHandler("bot.list_active", {})
@@ -147,12 +152,6 @@ RpcRegisterNotification("bot.say", function(args)
         return
     end
 
-    local receiverName = lastWhisperFrom[botGuid]
-    if not receiverName then
-        print("[LlmBridgeBot] bot.say for guid=" .. tostring(botGuid) .. " dropped: no known whisper target")
-        return
-    end
-
     local mgr = GetPlayerbotsMgr()
     local botAI = mgr:GetPlayerbotAI(bot)
     if not botAI then
@@ -160,6 +159,16 @@ RpcRegisterNotification("bot.say", function(args)
         return
     end
 
+    if args.channel == "party" then
+        botAI:SayToParty(args.text)
+        return
+    end
+
+    local receiverName = lastWhisperFrom[botGuid]
+    if not receiverName then
+        print("[LlmBridgeBot] bot.say for guid=" .. tostring(botGuid) .. " dropped: no known whisper target")
+        return
+    end
     botAI:Whisper(args.text, receiverName)
 end)
 
@@ -184,6 +193,46 @@ RpcRegisterHandler("bot.list_active", function(args)
         end
     end
     return result
+end)
+
+--------------------------------------------------------------------------
+-- Party chat: a human speaks in the group; every LLM-enabled bot in that
+-- group gets an event with `addressed` (name mentioned). Whether anyone
+-- actually replies is the gateway's call -- unaddressed party chatter is
+-- optional there (probability + per-group throttle), because bots also
+-- natively parse party chat as commands (mod-playerbots HandleCommand)
+-- and most lines are not for the LLM at all.
+--------------------------------------------------------------------------
+
+-- PLAYER_EVENT_ON_GROUP_CHAT = 20, signature:
+-- (event, player, msg, Type, lang, group)
+RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
+    if not group or not player then
+        return
+    end
+    -- Never react to other bots' party lines (avoids bot<->bot loops).
+    if isPlayerbot(player) then
+        return
+    end
+
+    local lowerMsg = string.lower(msg)
+    local groupId = group:GetLeaderGUID() and tostring(group:GetLeaderGUID()) or "0"
+
+    for _, member in ipairs(group:GetMembers()) do
+        local botGuid = member:GetGUIDLow()
+        if llmEnabledBots[botGuid] and member ~= player then
+            botPlayerByGuid[botGuid] = member
+            local name = string.lower(member:GetName())
+            local addressed = string.find(lowerMsg, name, 1, true) ~= nil
+            RpcEmit("bot.event.party", {
+                botGuid = botGuid,
+                from = player:GetName(),
+                text = msg,
+                addressed = addressed,
+                groupId = groupId,
+            })
+        end
+    end
 end)
 
 --------------------------------------------------------------------------

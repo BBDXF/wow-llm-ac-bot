@@ -145,8 +145,10 @@ journalctl -u wow-llm-gateway -f
 ## Web 管理界面(默认开启)
 
 浏览器打开 `http://<本机地址>:8789`(HTTP Basic Auth,账号默认 `admin`)。
-密码取自环境变量 `WOW_LLM_WEBUI_PASSWORD`;**未设置时启动会随机生成一次性
-密码并打印到日志**(`journalctl -u wow-llm-gateway | grep webui` /
+通过 `scripts/start.sh` 启动时默认账号 `admin`、密码 `wowllm`(**固定默认值,
+启动时会打印出来**,仅适合局域网;可用 `WOW_LLM_WEBUI_PASSWORD` 覆盖)。直接
+运行二进制且未设置该环境变量时,会随机生成一次性
+密码并打印到日志(`journalctl -u wow-llm-gateway | grep webui` /
 `docker logs <容器>`),重启后会变,想固定请设置该环境变量。不想要界面可在
 `config.yaml` 里 `webui.enabled: false`。
 

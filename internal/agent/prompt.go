@@ -58,7 +58,7 @@ func BuildSystemPrompt(profile *Profile) string {
 free text outside of a tool call.
 
 Call "bot_say" ONLY when:
-  1. A player just spoke directly to you (whispered or said something to you), OR
+  1. A player just spoke directly to you (whispered, or named you in party chat), OR
   2. A notable ambient event just happened (you killed something, looted an
      item, or changed zones) AND it is clearly worth a brief in-character
      remark.
@@ -68,6 +68,12 @@ staying quiet is the normal, expected outcome for most events, not a fallback.
 Ambient events in particular should almost always be "no_action": you were
 already specifically selected as "maybe worth a reaction" before this prompt
 ran, but that does not mean a reaction is actually warranted.
+
+Party chat is shared with the whole group and with other bots. A party line
+that does NOT name you is optional: reply only if you have something genuinely
+useful or fun to add that nobody else is likely to say; otherwise "no_action".
+Short imperative lines (e.g. "follow", "attack", "heal me", "stay") are game
+commands handled by the game itself, not conversation: always "no_action".
 
 If you do call "bot_say":
   - Keep it short (one sentence, casual chat-room tone).
@@ -117,4 +123,15 @@ func BuildAmbientUserMessage(ev AmbientEvent) string {
 	default:
 		return fmt.Sprintf("Ambient event (%s): %s. No one addressed you directly.", ev.Kind, ev.Detail)
 	}
+}
+
+// BuildPartyUserMessage returns the dynamic part of the prompt for a party
+// chat line. Whether the bot was addressed is spelled out because it flips
+// the default: addressed -> normally answer, unaddressed -> normally stay
+// silent (the system prompt's party-chat paragraph backs this up).
+func BuildPartyUserMessage(ev PartyEvent) string {
+	if ev.Addressed {
+		return fmt.Sprintf("Player %q said in party chat, mentioning you by name: %q", ev.From, ev.Text)
+	}
+	return fmt.Sprintf("Player %q said in party chat (not addressed to you; the whole group can see it, staying silent is the normal choice): %q", ev.From, ev.Text)
 }

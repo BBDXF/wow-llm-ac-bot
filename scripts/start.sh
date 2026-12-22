@@ -27,6 +27,13 @@ fi
 # and validation.
 is_enabled() { grep -qE "^\s*${1}:\s*true\s*$" "$CONFIG_PATH"; }
 
+# Fixed default credentials for the web dashboard. This service is meant for
+# a trusted LAN, so a well-known default beats a random one-off password that
+# nobody can find; override by exporting the variables before running.
+export WOW_LLM_WEBUI_PASSWORD="${WOW_LLM_WEBUI_PASSWORD:-wowllm}"
+WEBUI_USER="$(grep -E '^\s*username:' "$CONFIG_PATH" | head -1 | sed -E 's/.*username:\s*"?([^"]*)"?.*/\1/')"
+WEBUI_USER="${WEBUI_USER:-admin}"
+
 MISSING=0
 check_secret() {
   local var="$1" why="$2"
@@ -39,9 +46,6 @@ check_secret() {
 check_secret WOW_LLM_API_KEY "LLM API key，没有它 bot 无法调用模型"
 if is_enabled "soap.enabled"; then
   check_secret WOW_LLM_SOAP_PASSWORD "config.yaml 里 soap.enabled: true，需要 SOAP 账号密码"
-fi
-if [[ -z "${WOW_LLM_WEBUI_PASSWORD:-}" ]]; then
-  log "提示: 未设置 WOW_LLM_WEBUI_PASSWORD，Web 界面(默认开启)将使用启动时随机生成的一次性密码，见 gateway 日志。"
 fi
 if grep -qE '^\s*api_key_env:\s*"WOW_LLM_TAVILY_API_KEY"' "$CONFIG_PATH" && [[ -z "${WOW_LLM_TAVILY_API_KEY:-}" ]]; then
   log "提示: 未设置 WOW_LLM_TAVILY_API_KEY，web_search 工具将不会注册(这是允许的，非致命)。"
@@ -57,5 +61,14 @@ if [[ ! -x "$BIN_PATH" ]]; then
   go build -o "$BIN_PATH" ./cmd/gateway
 fi
 
+WEBUI_PORT="$(grep -E '^\s*listen:\s*":[0-9]+"' "$CONFIG_PATH" | tail -1 | sed -E 's/.*:([0-9]+)".*/\1/')"
+log "================ 启动信息 ================"
+log "Web 管理界面: http://<本机IP>:${WEBUI_PORT:-8789}"
+log "  账号: ${WEBUI_USER}"
+log "  密码: ${WOW_LLM_WEBUI_PASSWORD}  (默认值,可通过 WOW_LLM_WEBUI_PASSWORD 覆盖;仅建议局域网使用)"
+log "AC 侧连接地址 (LlmBridge.GatewayUrl): ws://<本机IP>:8787/bridge"
+log "MCP 端点: http://<本机IP>:8788/mcp"
+log "在 Web 界面修改配置后,需重启本脚本(Ctrl+C 后重新运行)才生效"
+log "=========================================="
 log "启动: $BIN_PATH -config $CONFIG_PATH"
 exec "$BIN_PATH" -config "$CONFIG_PATH"

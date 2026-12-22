@@ -28,6 +28,7 @@ title: "当前支持的功能清单"
 
 | 事件 | 状态 | 门控方式 |
 |---|---|---|
+| 真人小队聊天 | ⚠️ | 报了名字的(`addressed`)必评估、模型仍可选择沉默;**没点名的默认是"非必须发言"**:先丢掉命令式文本(`+tank`、`@dps`、`!x` 等),再过概率门控(`bot.party_unaddressed_reply_probability`,默认 0.1),再过每队伍冷却(`party_group_cooldown_seconds`,默认 30 秒,同一队伍同一窗口只让一个 bot 评估),最后 system prompt 也要求"没点名就默认 no_action"。回复走小队频道 |
 | 真人悄悄话 bot | ⚠️ | 总是交给 LLM 判断(可能仍选择沉默),不做概率抽样 |
 | bot 击杀生物 | ⚠️ | 先过概率门控(`bot.ambient_reply_probability`,**默认 0 = 完全关闭**),抽中才会调用模型 |
 | bot 拾取物品 | ⚠️ | 同上 |
@@ -42,7 +43,7 @@ title: "当前支持的功能清单"
 
 | 场景 | playerbots 原生已有 | 本项目(gateway/LLM)补充 | 注意 |
 |---|---|---|---|
-| 悄悄话 / 小队聊天 | `HandleCommand` 把消息当**命令**解析(follow、attack、`+`/`-` 策略、logout 等),按安全等级校验发送者;命令之外的聊天交给 `ChatReplyAction`,从 `ai_playerbot_texts` 取**预设台词**回复(命令类、含 `+`/`-` 的消息在黑名单里不回复) | 悄悄话:LLM 生成自由对话回复(已实现)。**小队聊天:尚未接入**,`llm_bridge_bot.lua` 只挂了悄悄话钩子 | 同一句悄悄话可能**同时**触发原生命令/预设台词和 LLM 回复,出现"双回复"或把指令当闲聊;是否需要关闭原生闲聊回复、或让 LLM 忽略命令式文本,待真实环境观察后决定 |
+| 悄悄话 / 小队聊天 | `HandleCommand` 把消息当**命令**解析(follow、attack、`+`/`-` 策略、logout 等),按安全等级校验发送者;命令之外的聊天交给 `ChatReplyAction`,从 `ai_playerbot_texts` 取**预设台词**回复(命令类、含 `+`/`-` 的消息在黑名单里不回复) | 悄悄话:LLM 生成自由对话回复(已实现)。小队聊天:已接入(`PLAYER_EVENT_ON_GROUP_CHAT`),见上表 | 同一句悄悄话可能**同时**触发原生命令/预设台词和 LLM 回复,出现"双回复"或把指令当闲聊;是否需要关闭原生闲聊回复、或让 LLM 忽略命令式文本,待真实环境观察后决定 |
 | 交易 | `TradeStatusAction`:对非主人、非队友的真人玩家直接密语"I'm kind of busy now"并取消交易;对主人/队友自动处理物品、接受交易;随机 bot 交易可由 `EnableRandomBotTrading` 关闭 | 无需 LLM 参与——这是同步钩子,也无需重复实现。Lua 的 `ON_CAN_INIT_TRADE` 规则只是额外兜底 + 观测上报 | 原生已覆盖,后续可考虑删掉 Lua 规则避免两套逻辑;LLM 对交易结果"发表感想"可作为 ambient 事件另做 |
 | 主动闲聊 | `RandomBotTalk`、`RandomBotSayWithoutMaster`、`EnableBroadcasts` 等配置控制的预设台词播报 | `ambient_reply_probability` 控制的 LLM 台词(kill/loot/zone) | 两套主动发言并存时,注意语气/频率叠加;必要时在 playerbots 配置里关掉原生的 |
 
@@ -55,7 +56,7 @@ title: "当前支持的功能清单"
 | 过滤 Markdown 格式符号(`*` `_` `#` 反引号) | ✅ |
 | 每个 bot 独立的硬性冷却时间(与模型判断无关) | ✅ |
 | 按职业/定位(坦克/治疗/输出)动态生成人设,写入 system prompt | ⚠️ |
-| 回复渠道 | ⚠️ 仅悄悄话回复给发起者,不支持喊话/公会/小队频道(小队聊天是已识别的缺口,见 2.1) |
+| 回复渠道 | ⚠️ 悄悄话事件→悄悄话回复发起者;小队聊天事件→小队频道回复;不支持喊话/公会频道 |
 
 ## 四、对外暴露的 MCP 工具(供任意 MCP 客户端/外部 Agent 调用,不只是内置 agent)
 

@@ -38,6 +38,13 @@ bot:
   # is even evaluated by the model. 0 (default) disables ambient replies
   # entirely; direct whispers are never subject to this gate.
   ambient_reply_probability: 0.08
+  # Party chat: lines that mention the bot's name are always evaluated (the
+  # model may still stay silent). Lines that don't are optional: this is the
+  # chance they are evaluated at all (0 = bots only answer when named), and
+  # at most one such evaluation happens per group per cooldown window so
+  # several bots don't all chime in.
+  party_unaddressed_reply_probability: 0.1
+  party_group_cooldown_seconds: 30
 
 soap:
   # Stage 5. Requires SOAP.Enabled=1 in AzerothCore's worldserver.conf too

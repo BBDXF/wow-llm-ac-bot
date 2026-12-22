@@ -71,6 +71,8 @@ func main() {
 	llmClient := llm.NewOpenAIClient(cfg.LLM.BaseURL, cfg.LLM.APIKey(), cfg.LLM.Model)
 	ag := agent.New(llmClient, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)
 	ag.SetAmbientReplyProbability(cfg.Bot.AmbientReplyProbability)
+	ag.PartyUnaddressedProbability = cfg.Bot.PartyUnaddressedReplyProbability
+	ag.PartyGroupCooldown = time.Duration(cfg.Bot.PartyGroupCooldownSeconds) * time.Second
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 
 	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/
@@ -79,6 +81,7 @@ func main() {
 	// no_action) is what closes it.
 	bridgeSrv.RegisterNotificationHandler("bot.event.chat", ag.HandleChatEvent)
 	bridgeSrv.RegisterNotificationHandler("bot.event.ambient", ag.HandleAmbientEvent)
+	bridgeSrv.RegisterNotificationHandler("bot.event.party", ag.HandlePartyEvent)
 
 	mcpSrv := mcpserver.NewServer()
 	mcpserver.RegisterBotTools(mcpSrv, bridgeSrv)
