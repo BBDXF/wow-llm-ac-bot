@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 )
 
@@ -118,27 +119,39 @@ func TestDecideChatPropagatesLLMError(t *testing.T) {
 	}
 }
 
-func TestCooldownSkipsCallingTheModel(t *testing.T) {
+func TestCooldownOnlyGatesAmbientNotDirectChat(t *testing.T) {
 	fl := &fakeLLM{toolName: "bot_say", toolArgs: `{"text":"hi"}`}
 	fb := &fakeBridge{}
 	a := New(fl, fb, time.Hour)
+	a.EventLog = eventlog.New(20)
 
-	ev := ChatEvent{BotGuid: 1, From: "Tester", Text: "hello"}
-	if err := a.DecideChat(context.Background(), ev); err != nil {
-		t.Fatalf("first DecideChat: %v", err)
+	chat := ChatEvent{BotGuid: 1, From: "Tester", Text: "hello"}
+	amb := AmbientEvent{BotGuid: 1, Kind: "kill", Detail: "a wolf"}
+	if err := a.DecideChat(context.Background(), chat); err != nil {
+		t.Fatal(err)
 	}
-	if fl.calls != 1 {
-		t.Fatalf("expected 1 model call, got %d", fl.calls)
+	// A person talking to the bot is never cooled down.
+	if err := a.DecideChat(context.Background(), chat); err != nil {
+		t.Fatal(err)
 	}
-
-	if err := a.DecideChat(context.Background(), ev); err != nil {
-		t.Fatalf("second DecideChat: %v", err)
+	if fl.calls != 2 {
+		t.Fatalf("direct chat must always reach the model, got %d calls", fl.calls)
 	}
-	if fl.calls != 1 {
-		t.Fatalf("expected cooldown to prevent a second model call, got %d calls", fl.calls)
+	// Self-initiated ambient remarks are cooled down, and visibly so.
+	if err := a.DecideAmbient(context.Background(), amb); err != nil {
+		t.Fatal(err)
 	}
-	if len(fb.notified) != 1 {
-		t.Fatalf("expected only the first reply to go out, got %d", len(fb.notified))
+	if fl.calls != 2 {
+		t.Fatalf("ambient within cooldown must not call the model, got %d calls", fl.calls)
+	}
+	found := false
+	for _, e := range a.EventLog.Recent(0) {
+		if e.Kind == eventlog.KindCooldownSkip {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("cooldown skip must be recorded on the event log")
 	}
 }
 

@@ -30,8 +30,9 @@ const (
 	// prompts sent, the tool chosen, latency. Paired with a bot_say/no_action.
 	KindDecision Kind = "decision"
 	// KindDelivery: AC report of a bot.say attempt (Text=detail; Error if failed).
-	KindDelivery Kind = "delivery"
-	KindError    Kind = "error" // a decision failed (LLM/RPC error, queue shed, ...)
+	KindDelivery     Kind = "delivery"
+	KindCooldownSkip Kind = "cooldown_skip" // ambient remark suppressed by the per-bot cooldown
+	KindError        Kind = "error"         // a decision failed (LLM/RPC error, queue shed, ...)
 )
 
 type Entry struct {

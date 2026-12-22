@@ -208,7 +208,7 @@ func (a *Agent) HandleChatEvent(params json.RawMessage) {
 
 	ctx = llm.WithPriority(ctx, llm.PriorityWhisper)
 	userMessage := BuildChatUserMessage(ev)
-	if err := a.decide(ctx, ev.BotGuid, userMessage, userMessage, channelWhisper, nil); err != nil {
+	if err := a.decide(ctx, ev.BotGuid, userMessage, userMessage, channelWhisper, nil, false); err != nil {
 		log.Printf("agent: handling chat event for bot %d failed: %v", ev.BotGuid, err)
 	}
 }
@@ -236,7 +236,7 @@ func (a *Agent) HandleAmbientEvent(params json.RawMessage) {
 
 	ctx = llm.WithPriority(ctx, llm.PriorityAmbient)
 	userMessage := BuildAmbientUserMessage(ev)
-	if err := a.decide(ctx, ev.BotGuid, userMessage, userMessage, channelWhisper, nil); err != nil {
+	if err := a.decide(ctx, ev.BotGuid, userMessage, userMessage, channelWhisper, nil, true); err != nil {
 		log.Printf("agent: handling ambient event for bot %d failed: %v", ev.BotGuid, err)
 	}
 }
@@ -264,7 +264,7 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 	}
 	ctx, cancel := context.WithTimeout(llm.WithPriority(context.Background(), prio), timeout)
 	defer cancel()
-	if err := a.decide(ctx, ev.BotGuid, BuildPartyUserMessage(ev, prior), BuildPartyUserMessage(ev, nil), channelParty, func() { a.recordPartyLine(ev) }); err != nil {
+	if err := a.decide(ctx, ev.BotGuid, BuildPartyUserMessage(ev, prior), BuildPartyUserMessage(ev, nil), channelParty, func() { a.recordPartyLine(ev) }, false); err != nil {
 		log.Printf("agent: handling party event for bot %d failed: %v", ev.BotGuid, err)
 	}
 }
@@ -356,29 +356,32 @@ func (a *Agent) appendHistoryLocked(botGuid uint32, l historyLine) {
 // errors instead of only log output; HandleChatEvent/HandleAmbientEvent
 // are the bridge-facing entry points used in production.
 func (a *Agent) DecideChat(ctx context.Context, ev ChatEvent) error {
-	return a.decide(ctx, ev.BotGuid, BuildChatUserMessage(ev), BuildChatUserMessage(ev), channelWhisper, nil)
+	return a.decide(ctx, ev.BotGuid, BuildChatUserMessage(ev), BuildChatUserMessage(ev), channelWhisper, nil, false)
 }
 
 // DecideAmbient runs one full decision cycle for an ambient event,
 // skipping the probability gate (tests that want to exercise the gate
 // itself should go through HandleAmbientEvent instead).
 func (a *Agent) DecideAmbient(ctx context.Context, ev AmbientEvent) error {
-	return a.decide(ctx, ev.BotGuid, BuildAmbientUserMessage(ev), BuildAmbientUserMessage(ev), channelWhisper, nil)
+	return a.decide(ctx, ev.BotGuid, BuildAmbientUserMessage(ev), BuildAmbientUserMessage(ev), channelWhisper, nil, true)
 }
 
 // decide runs one decision and records any failure on the dashboard's event
 // log (the error is also returned for the caller's stdout log).
-func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, fallbackMessage, channel string, onReset func()) error {
-	err := a.decideInner(ctx, botGuid, userMessage, fallbackMessage, channel, onReset)
+func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, fallbackMessage, channel string, onReset func(), autonomous bool) error {
+	err := a.decideInner(ctx, botGuid, userMessage, fallbackMessage, channel, onReset, autonomous)
 	if err != nil {
 		a.logEvent(eventlog.Entry{Kind: eventlog.KindError, Channel: channel, BotGuid: botGuid, Error: err.Error()})
 	}
 	return err
 }
 
-func (a *Agent) decideInner(ctx context.Context, botGuid uint32, userMessage, fallbackMessage, channel string, onReset func()) error {
-	// Hard rate-limit floor, independent of the model (8.2 point 4).
-	if !a.allowedToSpeak(botGuid) {
+func (a *Agent) decideInner(ctx context.Context, botGuid uint32, userMessage, fallbackMessage, channel string, onReset func(), autonomous bool) error {
+	// Cooldown applies ONLY to self-initiated remarks (ambient events).
+	// Anything a person said to the bot (whisper / party line) always
+	// reaches the model; the prompt decides whether to answer.
+	if autonomous && !a.allowedToSpeak(botGuid) {
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindCooldownSkip, Channel: channel, BotGuid: botGuid, Text: "cooldown"})
 		log.Printf("agent: bot %d is in cooldown, skipping without calling the model", botGuid)
 		return nil
 	}

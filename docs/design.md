@@ -401,7 +401,7 @@ Agent 收到事件不代表它必须"说点什么"——真实需求里，多数
 
 ### 阶段 4 补充：队伍聊天、对话上下文、思考开关
 
-- **队伍聊天**:`PLAYER_EVENT_ON_GROUP_CHAT` → `bot.event.party`,每条发言对队伍里每个启用 LLM 的 bot 各发一个事件。gateway **不做**概率/队伍冷却/随机延迟/仲裁(曾设计后因"与正常 team 聊天不一样"而否决),是否回复完全由 system prompt 里的推荐行为 + 模型自己判断(`no_action` 即沉默);唯一硬限制是每 bot 最小发言间隔。
+- **队伍聊天**:`PLAYER_EVENT_ON_GROUP_CHAT` → `bot.event.party`,每条发言对队伍里每个启用 LLM 的 bot 各发一个事件。gateway **不做**概率/队伍冷却/随机延迟/仲裁(曾设计后因"与正常 team 聊天不一样"而否决),是否回复完全由 system prompt 里的推荐行为 + 模型自己判断(`no_action` 即沉默);不再有任何冷却(冷却只作用于 ambient 自发评论)。
 - **上下文**:每个 bot 只维护"入队之后听到的小队发言"(含自己和同队其他 bot 的 LLM 回复),最近 `party_history_lines` 条;入队/退队通过 `bot.event.session_reset` 清空——真人队友中途入队同样看不到此前聊天。悄悄话、ambient 不带历史。文本用 `%q` 引用,防止玩家伪造多行记录。回复走 `bot.say` 的 `channel:"party"`。
 - **思考开关**:`llm.enable_thinking`(默认 false),以 `chat_template_kwargs.enable_thinking` 发送,不发给 api.openai.com;`llm.extra_body` 合并任意厂商字段。
 - 局限:playerbots 原生(非 LLM)bot 的小队发言不在记录里;多 bot 并发评估时互相看不到对方"正在思考"的回复,可能说相近的话。

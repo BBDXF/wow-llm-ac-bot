@@ -57,12 +57,11 @@
 -- override/fallback.
 local llmEnabledBots = {}
 
--- botGuid -> cached Player object for the bot, refreshed whenever we see
--- the bot in a hook, so handlers that run after a gateway round trip don't
--- need to reconstruct an ObjectGuid from scratch. Always re-validate with
--- isBotStillValid() before use -- mirrors mod-ale's own
--- LuaPlayerBotAI::GetBotOrNull safety check.
-local botPlayerByGuid = {}
+-- botGuid(low) -> the bot's full ObjectGuid. We must NOT cache Player objects:
+-- mod-ale invalidates them when the hook callback that produced them returns,
+-- and handlers run later (after a gateway round trip) -> "IsInWorld on bad
+-- self". Re-resolve with resolveBot() inside every handler instead.
+local botGuids = {}
 
 -- botGuid -> name of the player who should receive the bot's reply
 -- (PlayerbotAI:Whisper takes a receiver *name*, not a Player object).
@@ -76,8 +75,40 @@ local lastWhisperFrom = {}
 local lastAmbientEmit = {}
 local AMBIENT_EMIT_MIN_INTERVAL_SECONDS = 2
 
-local function isBotStillValid(bot)
-    return bot ~= nil and bot:IsInWorld() and not bot:IsDuringRemoveFromWorld()
+-- Every read is pcall-guarded: a missing method must drop one field, not
+-- fail the whole reply.
+local function safe(fn, default)
+    local ok, v = pcall(fn)
+    if ok and v ~= nil then
+        return v
+    end
+    return default
+end
+
+local function itemInfo(item)
+    return {
+        name = safe(function() return item:GetName() end, "?"),
+        count = safe(function() return item:GetCount() end, 1),
+        quality = safe(function() return item:GetQuality() end, 1),
+        itemLevel = safe(function() return item:GetItemLevel() end, 0),
+    }
+end
+
+-- Look the bot up by GUID right now; nil if offline / not in world.
+local function resolveBot(botGuid)
+    local guid = botGuids[botGuid]
+    if guid == nil then
+        return nil
+    end
+    local ok, bot = pcall(GetPlayerByGUID, guid)
+    if not ok or bot == nil then
+        return nil
+    end
+    local okIn, inWorld = pcall(function() return bot:IsInWorld() end)
+    if not okIn or not inWorld then
+        return nil
+    end
+    return bot
 end
 
 local function isPlayerbot(player)
@@ -89,17 +120,15 @@ local function isPlayerbot(player)
 end
 
 local function botProfile(bot)
-    local okG, gender = pcall(function() return bot:GetGender() end)
-    local okL, level = pcall(function() return bot:GetLevel() end)
     return {
-        name = bot:GetName(),
-        class = bot:GetClass(),
-        race = bot:GetRace(),
-        gender = okG and gender or 0,
-        level = okL and level or 0,
-        isTank = bot:IsTank(),
-        isHealer = bot:IsHealer(),
-        isDps = bot:IsDps(),
+        name = safe(function() return bot:GetName() end, "?"),
+        class = safe(function() return bot:GetClass() end, 0),
+        race = safe(function() return bot:GetRace() end, 0),
+        gender = safe(function() return bot:GetGender() end, 0),
+        level = safe(function() return bot:GetLevel() end, 0),
+        isTank = safe(function() return bot:IsTank() end, false),
+        isHealer = safe(function() return bot:IsHealer() end, false),
+        isDps = safe(function() return bot:IsDps() end, false),
     }
 end
 
@@ -108,7 +137,7 @@ local function enableBot(bot)
     -- A (re)joining bot starts with a clean party-chat transcript.
     RpcEmit("bot.event.session_reset", { botGuid = botGuid })
     llmEnabledBots[botGuid] = true
-    botPlayerByGuid[botGuid] = bot
+    botGuids[botGuid] = bot:GetGUID()
 end
 
 local function disableBot(botGuid)
@@ -151,7 +180,7 @@ RegisterPlayerEvent(19, function(event, player, msg, Type, lang, receiver)
         return
     end
 
-    botPlayerByGuid[botGuid] = receiver
+    botGuids[botGuid] = receiver:GetGUID()
     lastWhisperFrom[botGuid] = player:GetName()
 
     print(string.format("[LlmBridgeBot] whisper from %s to LLM bot %s -> gateway", player:GetName(), receiver:GetName()))
@@ -169,15 +198,15 @@ local function reportDelivery(botGuid, channel, ok, detail)
 end
 
 local function deliverSay(botGuid, channel, text)
-    local bot = botPlayerByGuid[botGuid]
-    if bot == nil then
+    if botGuids[botGuid] == nil then
         return false, "bot guid " .. tostring(botGuid) .. " is not in the script's cache (the bot was never enabled/seen by this script)"
     end
-    if not isBotStillValid(bot) then
-        return false, "bot object is no longer valid (logged out / being removed from world)"
+    local bot = resolveBot(botGuid)
+    if not bot then
+        return false, "bot is not online / not in world (logged out or being removed)"
     end
-    local botAI = GetPlayerbotsMgr():GetPlayerbotAI(bot)
-    if not botAI then
+    local okAI, botAI = pcall(function() return GetPlayerbotsMgr():GetPlayerbotAI(bot) end)
+    if not okAI or not botAI then
         return false, "GetPlayerbotAI returned nil: this player is not a playerbot"
     end
 
@@ -214,8 +243,8 @@ RpcRegisterNotification("bot.say", function(args)
 end)
 
 RpcRegisterHandler("bot.query.profile", function(args)
-    local bot = botPlayerByGuid[args.botGuid]
-    if not isBotStillValid(bot) then
+    local bot = resolveBot(args.botGuid)
+    if not bot then
         error("bot " .. tostring(args.botGuid) .. " not available")
     end
     return botProfile(bot)
@@ -223,28 +252,10 @@ end)
 
 -- bot.query.state: the bot's own review of its condition, gear, bags and
 -- party, fetched by the gateway at the start of a session so the model speaks
--- from facts instead of inventing inventory. Every read is pcall-guarded:
--- a missing method must drop one field, not fail the whole reply.
-local function safe(fn, default)
-    local ok, v = pcall(fn)
-    if ok and v ~= nil then
-        return v
-    end
-    return default
-end
-
-local function itemInfo(item)
-    return {
-        name = safe(function() return item:GetName() end, "?"),
-        count = safe(function() return item:GetCount() end, 1),
-        quality = safe(function() return item:GetQuality() end, 1),
-        itemLevel = safe(function() return item:GetItemLevel() end, 0),
-    }
-end
-
+-- from facts instead of inventing inventory.
 RpcRegisterHandler("bot.query.state", function(args)
-    local bot = botPlayerByGuid[args.botGuid]
-    if not isBotStillValid(bot) then
+    local bot = resolveBot(args.botGuid)
+    if not bot then
         error("bot " .. tostring(args.botGuid) .. " not available")
     end
 
@@ -306,8 +317,8 @@ RpcRegisterHandler("bot.list_active", function(args)
     local result = {}
     for botGuid, enabled in pairs(llmEnabledBots) do
         if enabled then
-            local bot = botPlayerByGuid[botGuid]
-            if isBotStillValid(bot) then
+            local bot = resolveBot(botGuid)
+            if bot then
                 local profile = botProfile(bot)
                 profile.botGuid = botGuid
                 table.insert(result, profile)
@@ -342,7 +353,7 @@ RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
     for _, member in ipairs(group:GetMembers()) do
         local botGuid = member:GetGUIDLow()
         if llmEnabledBots[botGuid] and member ~= player then
-            botPlayerByGuid[botGuid] = member
+            botGuids[botGuid] = member:GetGUID()
             local name = string.lower(member:GetName())
             local addressed = string.find(lowerMsg, name, 1, true) ~= nil
             RpcEmit("bot.event.party", {
@@ -409,7 +420,7 @@ local function emitAmbient(bot, kind, detail)
         return
     end
     lastAmbientEmit[botGuid] = now
-    botPlayerByGuid[botGuid] = bot
+    botGuids[botGuid] = bot:GetGUID()
     RpcEmit("bot.event.ambient", { botGuid = botGuid, kind = kind, detail = detail or "" })
 end
 

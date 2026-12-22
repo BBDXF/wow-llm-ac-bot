@@ -36,9 +36,10 @@ local function newPlayer(guid, name, opts)
     opts = opts or {}
     local p = { _guid = guid, _name = name, _bot = opts.bot, sent = {} }
     function p:GetGUIDLow() return self._guid end
+    function p:GetGUID() return self._guid end
     function p:GetName() return self._name end
     function p:IsInWorld() return true end
-    function p:IsDuringRemoveFromWorld() return false end
+    -- like real mod-ale: IsDuringRemoveFromWorld is NOT exposed to Lua
     function p:GetClass() return opts.class or 5 end
     function p:GetRace() return opts.race or 1 end
     function p:GetGender() return opts.gender or 1 end
@@ -147,7 +148,7 @@ check(lastEmit("bot.say_result").ok == false and lastEmit("bot.say_result").deta
 local savedMgr = GetPlayerbotsMgr
 GetPlayerbotsMgr = function() error("boom") end
 notifications["bot.say"]({ botGuid = 101, text = "x", channel = "party" })
-check(lastEmit("bot.say_result").ok == false and lastEmit("bot.say_result").detail:find("Lua error"), "a Lua error during delivery is caught and reported")
+check(lastEmit("bot.say_result").ok == false, "an API error during delivery is caught and reported, not thrown")
 GetPlayerbotsMgr = savedMgr
 
 -- ---- RPC handlers -------------------------------------------------------
