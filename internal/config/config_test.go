@@ -29,7 +29,7 @@ database:
 	if cfg.Bridge.Listen != ":9000" {
 		t.Fatalf("expected override, got %q", cfg.Bridge.Listen)
 	}
-	if cfg.Bridge.Path != "/bridge" {
+	if cfg.Bridge.Path != "/ale-bridge" {
 		t.Fatalf("expected default path to survive, got %q", cfg.Bridge.Path)
 	}
 	if cfg.LLM.Model != "gpt-4o" {
@@ -76,5 +76,16 @@ func TestDefaultAmbientProbabilityIsZero(t *testing.T) {
 	cfg := Default()
 	if cfg.Bot.AmbientReplyProbability != 0 {
 		t.Fatalf("expected ambient replies disabled by default, got %v", cfg.Bot.AmbientReplyProbability)
+	}
+}
+
+func TestApplyEnv(t *testing.T) {
+	t.Setenv("WOW_LLM_BASE_URL", "http://llm.local/v1")
+	t.Setenv("WOW_LLM_MODEL", "m1")
+	t.Setenv("WOW_LLM_INSECURE_SKIP_VERIFY", "true")
+	cfg := Default()
+	ApplyEnv(&cfg)
+	if cfg.LLM.BaseURL != "http://llm.local/v1" || cfg.LLM.Model != "m1" || !cfg.LLM.InsecureSkipVerify {
+		t.Fatalf("env not applied: %+v", cfg.LLM)
 	}
 }

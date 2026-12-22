@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+# One-click image: AzerothCore (+ playerbots, mod-ale, mod-llm-bridge, MySQL)
+# from our own AC image, plus this repo's gateway, Lua script and entrypoint,
+# all in one container. Base image: AzerothCore-portable-builds' docker image.
+ARG AC_IMAGE=ghcr.io/bbdxf/azerothcore-portable:latest
+
+FROM golang:1.25-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+RUN CGO_ENABLED=0 go build -o /out/gateway ./cmd/gateway
+
+FROM ${AC_IMAGE}
+USER root
+COPY --from=build --chown=acore:acore /out/gateway /opt/acore/gateway
+COPY --chown=acore:acore lua_scripts/llm_bridge_bot.lua /opt/acore/lua_scripts/llm_bridge_bot.lua
+COPY --chown=acore:acore config.example.yaml /opt/acore/gateway-config.default.yaml
+COPY --chown=acore:acore docker/allinone-entrypoint.sh /opt/acore/allinone-entrypoint.sh
+
+# Turn the bridge module on (it ships disabled); host/port/path already match
+# the gateway's defaults (127.0.0.1:8787/ale-bridge).
+RUN sed -i 's|^LlmBridge.Enabled = 0|LlmBridge.Enabled = 1|' /opt/acore/etc/modules/mod_llm_bridge.conf \
+ && grep -q '^LlmBridge.Enabled = 1' /opt/acore/etc/modules/mod_llm_bridge.conf \
+ && chmod +x /opt/acore/gateway /opt/acore/allinone-entrypoint.sh \
+ && mkdir -p /config && chown acore:acore /config
+
+USER acore
+
+# /config holds config.yaml (edited by the web dashboard); /opt/acore/database
+# is the game database. Use NAMED volumes so Docker seeds the database from the
+# image on first run.
+VOLUME ["/config", "/opt/acore/database"]
+
+# 3724 auth, 8085 world, 8789 web dashboard, 8788 MCP. Do NOT publish 3308
+# (MySQL, passwordless root inside the container).
+EXPOSE 3724 8085 8789 8788
+
+ENTRYPOINT ["/opt/acore/allinone-entrypoint.sh"]

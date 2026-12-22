@@ -5,9 +5,10 @@
 # file itself stays safe to commit/share.
 
 bridge:
-  # mod-llm-bridge's LlmBridge.GatewayUrl must point at ws://<this host>:<listen>/bridge
+  # mod-llm-bridge connects here: LlmBridge.GatewayHost/GatewayPort/GatewayPath
+  # (module defaults 127.0.0.1 / 8787 / "/ale-bridge" match this section).
   listen: ":8787"
-  path: "/bridge"
+  path: "/ale-bridge"
 
 mcp:
   # Any MCP client (including external multi-agent setups planned for

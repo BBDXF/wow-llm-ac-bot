@@ -5,7 +5,7 @@
 - 一台能运行 `wow-llm-gateway` 二进制的 Linux 主机(x86_64)。
 - 该主机需要能够:
   1. 被运行 `mod-llm-bridge` 的 worldserver 进程以 WebSocket 方式连接到(即
-     `LlmBridge.GatewayUrl` 配置指向这里)。
+     `LlmBridge.GatewayHost`/`GatewayPort`/`GatewayPath` 配置指向这里)。
   2. 只读访问 AzerothCore 的 `acore_world` 数据库(用于 `lookup_quest`/
      `lookup_item` 这两个 MCP 全局工具;不配置也能运行,只是这两个工具会被禁用)。
   3. 访问所选 LLM provider 的 API(出站 HTTPS;默认配置指向 OpenAI 的
@@ -43,7 +43,7 @@ export WOW_LLM_DB_DSN="readonly:pass@tcp(127.0.0.1:3306)/acore_world"  # 可选,
 启动后会打印类似:
 
 ```
-gateway: bridge listening on :8787/bridge, mcp listening on :8788/mcp
+gateway: bridge listening on :8787/ale-bridge, mcp listening on :8788/mcp
 ```
 
 不带 `--config` 直接运行也可以,会使用内置默认值(等价于
@@ -118,7 +118,9 @@ journalctl -u wow-llm-gateway -f
 
    ```
    LlmBridge.Enabled = 1
-   LlmBridge.GatewayUrl = ws://<本机地址>:8787/bridge
+   LlmBridge.GatewayHost = "<本机地址>"
+   LlmBridge.GatewayPort = 8787
+   LlmBridge.GatewayPath = "/ale-bridge"
    ```
 
 2. 把本仓库 `lua_scripts/llm_bridge_bot.lua` 复制到 worldserver 运行目录的

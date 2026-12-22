@@ -59,6 +59,7 @@ func main() {
 		}
 		cfg = loaded
 	}
+	config.ApplyEnv(&cfg)
 	// Store wraps cfg for the webui's hot-reload endpoint; its persistence
 	// path is only set when we actually loaded from a file, so running
 	// with built-in defaults never writes anything to disk.

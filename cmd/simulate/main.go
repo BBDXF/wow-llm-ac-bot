@@ -4,7 +4,7 @@
 // prints every bot.say the gateway sends back. A dev tool for exercising the
 // real LLM end-to-end without a game server; not used in production.
 //
-//	go run ./cmd/simulate -url ws://127.0.0.1:8787/bridge
+//	go run ./cmd/simulate -url ws://127.0.0.1:8787/ale-bridge
 package main
 
 import (
@@ -48,7 +48,7 @@ var members = []any{
 }
 
 func main() {
-	url := flag.String("url", "ws://127.0.0.1:8787/bridge", "gateway bridge URL")
+	url := flag.String("url", "ws://127.0.0.1:8787/ale-bridge", "gateway bridge URL")
 	wait := flag.Duration("wait", 12*time.Second, "how long to wait for replies after each step")
 	flag.Parse()
 

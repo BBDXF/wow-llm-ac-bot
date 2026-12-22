@@ -36,7 +36,7 @@ type PromptConfig struct {
 
 type BridgeConfig struct {
 	// Listen is the address the bridge WebSocket server binds to, e.g.
-	// ":8787". mod-llm-bridge's LlmBridge.GatewayUrl must point here.
+	// ":8787". mod-llm-bridge's LlmBridge.GatewayHost/GatewayPort/GatewayPath must point here.
 	Listen string `yaml:"listen"`
 	Path   string `yaml:"path"`
 }
@@ -194,7 +194,7 @@ func (w WebUIConfig) Password() string {
 
 func Default() Config {
 	return Config{
-		Bridge: BridgeConfig{Listen: ":8787", Path: "/bridge"},
+		Bridge: BridgeConfig{Listen: ":8787", Path: "/ale-bridge"},
 		MCP:    MCPConfig{Listen: ":8788", Path: "/mcp"},
 		LLM: LLMConfig{
 			BaseURL:   "https://api.openai.com/v1",
@@ -239,4 +239,19 @@ func Load(path string) (Config, error) {
 // hand-edited file are not preserved; see deploy/deploy.md.
 func marshalYAML(cfg Config) ([]byte, error) {
 	return yaml.Marshal(cfg)
+}
+
+// ApplyEnv overlays a few deployment-time environment variables onto cfg, so
+// container users can point the gateway at their LLM without editing YAML:
+// WOW_LLM_BASE_URL, WOW_LLM_MODEL, WOW_LLM_INSECURE_SKIP_VERIFY=true.
+func ApplyEnv(cfg *Config) {
+	if v := os.Getenv("WOW_LLM_BASE_URL"); v != "" {
+		cfg.LLM.BaseURL = v
+	}
+	if v := os.Getenv("WOW_LLM_MODEL"); v != "" {
+		cfg.LLM.Model = v
+	}
+	if v := os.Getenv("WOW_LLM_INSECURE_SKIP_VERIFY"); v == "true" || v == "1" {
+		cfg.LLM.InsecureSkipVerify = true
+	}
 }
