@@ -57,10 +57,15 @@ jobs:
 
       - name: Graceful stop works
         run: |
+          docker exec stack ps -eo pid,ppid,etime,args | cut -c1-160
           start=$(date +%s)
-          docker stop -t 60 stack
-          echo "stopped in $(( $(date +%s) - start ))s"
-          docker logs stack 2>&1 | tail -15
+          docker stop -t 150 stack
+          took=$(( $(date +%s) - start ))
+          echo "stopped in ${took}s"
+          docker logs -t stack 2>&1 | tail -40 | cut -c1-200
+          echo "exit code: $(docker inspect -f '{{.State.ExitCode}}' stack)"
+          # 137 would mean SIGKILL after the grace period (unclean MySQL shutdown)
+          test "$(docker inspect -f '{{.State.ExitCode}}' stack)" != "137"
 
       - name: Log in to GHCR
         uses: docker/login-action@v3
