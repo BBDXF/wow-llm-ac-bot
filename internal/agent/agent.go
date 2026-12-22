@@ -105,12 +105,18 @@ type Agent struct {
 	// fine (no-op) and is what every test that doesn't care about it gets.
 	EventLog *eventlog.Log
 
+	// HistoryLines bounds the per-bot party-chat transcript (lines heard
+	// since the bot joined its group). 0 disables history.
+	HistoryLines int
+
 	rand randSource
 
 	mu                      sync.Mutex
 	minCooldown             time.Duration
 	ambientReplyProbability float64
 	lastSaid                map[uint32]time.Time
+	history                 map[uint32][]historyLine // per-bot party transcript since joining
+	botGroup                map[uint32]string        // bot -> group id last seen in party chat
 }
 
 func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
@@ -120,6 +126,8 @@ func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
 		minCooldown: minCooldown,
 		rand:        globalRand{},
 		lastSaid:    map[uint32]time.Time{},
+		history:     map[uint32][]historyLine{},
+		botGroup:    map[uint32]string{},
 	}
 }
 
@@ -216,13 +224,72 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 		log.Printf("agent: malformed bot.event.party payload, dropping: %v", err)
 		return
 	}
+
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindPartyIn, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
+	prior := a.recordPartyLine(ev)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	if err := a.decide(ctx, ev.BotGuid, BuildPartyUserMessage(ev), channelParty); err != nil {
+	if err := a.decide(ctx, ev.BotGuid, BuildPartyUserMessage(ev, prior), channelParty); err != nil {
 		log.Printf("agent: handling party event for bot %d failed: %v", ev.BotGuid, err)
 	}
+}
+
+// HandleSessionReset implements "bot.event.session_reset": the bot joined
+// or left a group, so whatever it "heard" before must not leak into its
+// next group (a new teammate does not see earlier chat).
+func (a *Agent) HandleSessionReset(params json.RawMessage) {
+	var ev struct {
+		BotGuid uint32 `json:"botGuid"`
+	}
+	if err := json.Unmarshal(params, &ev); err != nil {
+		log.Printf("agent: malformed bot.event.session_reset payload, dropping: %v", err)
+		return
+	}
+	a.mu.Lock()
+	delete(a.history, ev.BotGuid)
+	delete(a.botGroup, ev.BotGuid)
+	a.mu.Unlock()
+}
+
+// recordPartyLine returns the bot's transcript BEFORE this line (so the
+// prompt can show "history" and "latest" separately), then appends it.
+func (a *Agent) recordPartyLine(ev PartyEvent) []historyLine {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.botGroup[ev.BotGuid] = ev.GroupID
+	prior := append([]historyLine(nil), a.history[ev.BotGuid]...)
+	a.appendHistoryLocked(ev.BotGuid, historyLine{Speaker: ev.From, Text: ev.Text})
+	return prior
+}
+
+// recordBotPartySay adds the bot's own reply to its transcript, and to the
+// transcript of every other bot last seen in the same group, so they can
+// see what was already said.
+func (a *Agent) recordBotPartySay(botGuid uint32, name, text string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.appendHistoryLocked(botGuid, historyLine{Self: true, Text: text})
+	group := a.botGroup[botGuid]
+	if group == "" {
+		return
+	}
+	for other, g := range a.botGroup {
+		if other != botGuid && g == group {
+			a.appendHistoryLocked(other, historyLine{Speaker: name, Text: text})
+		}
+	}
+}
+
+func (a *Agent) appendHistoryLocked(botGuid uint32, l historyLine) {
+	if a.HistoryLines <= 0 {
+		return
+	}
+	h := append(a.history[botGuid], l)
+	if len(h) > a.HistoryLines {
+		h = h[len(h)-a.HistoryLines:]
+	}
+	a.history[botGuid] = h
 }
 
 // DecideChat runs one full decision cycle for a single chat event.
@@ -247,7 +314,8 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, channel
 		return nil
 	}
 
-	systemPrompt := BuildSystemPrompt(a.fetchProfile(ctx, botGuid))
+	profile := a.fetchProfile(ctx, botGuid)
+	systemPrompt := BuildSystemPrompt(profile)
 
 	tc, err := a.LLM.ChooseTool(ctx, systemPrompt, userMessage, []llm.Tool{botSayTool, noActionTool})
 	if err != nil {
@@ -275,6 +343,13 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, channel
 			return fmt.Errorf("forwarding bot.say to AC: %w", err)
 		}
 		a.markSaid(botGuid)
+		if channel == channelParty {
+			name := "a teammate bot"
+			if profile != nil && profile.Name != "" {
+				name = profile.Name
+			}
+			a.recordBotPartySay(botGuid, name, text)
+		}
 		a.logEvent(eventlog.Entry{Kind: eventlog.KindBotSay, BotGuid: botGuid, Text: text})
 		return nil
 	default:

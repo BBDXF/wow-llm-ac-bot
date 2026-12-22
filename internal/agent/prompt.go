@@ -1,6 +1,9 @@
 package agent
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Profile mirrors the result of "bot.query.profile" (see
 // lua_scripts/llm_bridge_bot.lua's botProfile()), used to template the
@@ -130,13 +133,34 @@ func BuildAmbientUserMessage(ev AmbientEvent) string {
 	}
 }
 
+// historyLine is one line of a bot's party-chat transcript.
+type historyLine struct {
+	Speaker string // empty when Self
+	Self    bool
+	Text    string
+}
+
 // BuildPartyUserMessage returns the dynamic part of the prompt for a party
-// chat line. Whether the bot was addressed is spelled out because it flips
-// the default: addressed -> normally answer, unaddressed -> only if the
-// model is genuinely interested (the system prompt's guidance applies).
-func BuildPartyUserMessage(ev PartyEvent) string {
-	if ev.Addressed {
-		return fmt.Sprintf("Player %q said in party chat, mentioning you by name: %q", ev.From, ev.Text)
+// chat line: the transcript since this bot joined its group (oldest first,
+// possibly empty), then the latest line. Text is %q-quoted so a player
+// can't forge extra transcript lines with embedded newlines.
+func BuildPartyUserMessage(ev PartyEvent, history []historyLine) string {
+	var b strings.Builder
+	if len(history) > 0 {
+		b.WriteString("Party chat so far since you joined this group (oldest first):\n")
+		for _, h := range history {
+			speaker := h.Speaker
+			if h.Self {
+				speaker = "you"
+			}
+			fmt.Fprintf(&b, "[party] %s: %q\n", speaker, h.Text)
+		}
+		b.WriteString("\n")
 	}
-	return fmt.Sprintf("Player %q said in party chat (not addressed to you specifically; the whole group can see it): %q", ev.From, ev.Text)
+	b.WriteString("Latest party line, just now")
+	if ev.Addressed {
+		b.WriteString(" (it mentions you by name)")
+	}
+	fmt.Fprintf(&b, ":\n[party] %s: %q", ev.From, ev.Text)
+	return b.String()
 }

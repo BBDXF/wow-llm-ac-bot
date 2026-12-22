@@ -283,3 +283,49 @@ func TestPartyUnaddressedAlsoReachesModel(t *testing.T) {
 		t.Fatalf("expected every bot's model to see the line (no gateway-side gating), got %d calls", fl.calls)
 	}
 }
+
+func TestPartyHistorySinceJoinAndResetOnLeave(t *testing.T) {
+	var gotUser []string
+	fl := &captureLLM{toolName: "no_action", users: &gotUser}
+	a := New(fl, &fakeBridge{}, 0)
+	a.HistoryLines = 20
+
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "first", GroupID: "g"}))
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "second", GroupID: "g"}))
+	if !strings.Contains(gotUser[1], `"first"`) || !strings.Contains(gotUser[1], "since you joined") {
+		t.Fatalf("expected history in second prompt, got %q", gotUser[1])
+	}
+
+	a.HandleSessionReset(mustJSON(t, map[string]any{"botGuid": 1}))
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "third", GroupID: "g2"}))
+	if strings.Contains(gotUser[2], `"first"`) {
+		t.Fatalf("history leaked across a group leave/join: %q", gotUser[2])
+	}
+}
+
+func TestBotPartyReplyVisibleToOtherBotsInSameGroup(t *testing.T) {
+	var gotUser []string
+	fl := &captureLLM{toolName: "bot_say", toolArgs: `{"text":"on my way"}`, users: &gotUser}
+	a := New(fl, &fakeBridge{}, 0)
+	a.HistoryLines = 20
+
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 2, From: "Bob", Text: "hello", GroupID: "g"})) // bot 2 registers in g
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 1, From: "Bob", Text: "who is coming?", GroupID: "g"}))
+	fl.toolName = "no_action"
+	a.HandlePartyEvent(mustJSON(t, PartyEvent{BotGuid: 2, From: "Bob", Text: "anyone?", GroupID: "g"}))
+
+	last := gotUser[len(gotUser)-1]
+	if !strings.Contains(last, "on my way") {
+		t.Fatalf("expected other bot's reply in transcript, got %q", last)
+	}
+}
+
+type captureLLM struct {
+	toolName, toolArgs string
+	users              *[]string
+}
+
+func (c *captureLLM) ChooseTool(ctx context.Context, sys, user string, tools []llm.Tool) (llm.ToolCall, error) {
+	*c.users = append(*c.users, user)
+	return llm.ToolCall{Name: c.toolName, Arguments: json.RawMessage(c.toolArgs)}, nil
+}

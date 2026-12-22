@@ -69,8 +69,11 @@ func main() {
 	bridgeSrv := bridge.NewServer()
 
 	llmClient := llm.NewOpenAIClient(cfg.LLM.BaseURL, cfg.LLM.APIKey(), cfg.LLM.Model)
+	llmClient.EnableThinking = cfg.LLM.EnableThinking
+	llmClient.ExtraBody = cfg.LLM.ExtraBody
 	ag := agent.New(llmClient, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)
 	ag.SetAmbientReplyProbability(cfg.Bot.AmbientReplyProbability)
+	ag.HistoryLines = cfg.Bot.PartyHistoryLines
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 
 	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/
@@ -80,6 +83,7 @@ func main() {
 	bridgeSrv.RegisterNotificationHandler("bot.event.chat", ag.HandleChatEvent)
 	bridgeSrv.RegisterNotificationHandler("bot.event.ambient", ag.HandleAmbientEvent)
 	bridgeSrv.RegisterNotificationHandler("bot.event.party", ag.HandlePartyEvent)
+	bridgeSrv.RegisterNotificationHandler("bot.event.session_reset", ag.HandleSessionReset)
 
 	mcpSrv := mcpserver.NewServer()
 	mcpserver.RegisterBotTools(mcpSrv, bridgeSrv)

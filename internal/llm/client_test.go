@@ -3,8 +3,10 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -73,3 +75,43 @@ func TestOpenAIClientNoToolCallIsError(t *testing.T) {
 		t.Fatal("expected error when model returns no tool call")
 	}
 }
+
+func TestThinkingFlagAndExtraBody(t *testing.T) {
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"function":{"name":"no_action","arguments":"{}"}}]}}]}`))
+	}))
+	defer srv.Close()
+
+	c := NewOpenAIClient(srv.URL, "", "m")
+	c.ExtraBody = map[string]any{"thinking": map[string]any{"type": "disabled"}}
+	if _, err := c.ChooseTool(context.Background(), "s", "u", []Tool{{Name: "no_action"}}); err != nil {
+		t.Fatalf("ChooseTool: %v", err)
+	}
+	kw, _ := body["chat_template_kwargs"].(map[string]any)
+	if kw["enable_thinking"] != false {
+		t.Fatalf("expected enable_thinking=false by default, got %v", body["chat_template_kwargs"])
+	}
+	if body["thinking"] == nil {
+		t.Fatalf("expected extra_body merged, got %v", body)
+	}
+}
+
+func TestThinkingFieldNotSentToOpenAI(t *testing.T) {
+	c := NewOpenAIClient("https://api.openai.com/v1", "", "m")
+	c.HTTPClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		b, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(b), "chat_template_kwargs") {
+			t.Errorf("must not send chat_template_kwargs to api.openai.com: %s", b)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"tool_calls":[{"function":{"name":"no_action","arguments":"{}"}}]}}]}`)), Header: http.Header{}}, nil
+	})}
+	if _, err := c.ChooseTool(context.Background(), "s", "u", []Tool{{Name: "no_action"}}); err != nil {
+		t.Fatalf("ChooseTool: %v", err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

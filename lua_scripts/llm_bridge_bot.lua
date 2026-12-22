@@ -20,6 +20,8 @@
                      -- a human spoke in party chat; one event per LLM-enabled bot in
                      -- that group. `addressed` = message mentions the bot's name.
                      -- The gateway forwards every line to the model; the prompt decides.
+      AC -> gateway  RpcEmit("bot.event.session_reset", {botGuid})
+                     -- bot joined/left a group: gateway drops its party-chat transcript
       gateway -> AC  RpcRegisterNotification("bot.say", {botGuid, text, channel})
                      -- the agent decided to reply; channel is "whisper" (default,
                      -- back to the last whisperer) or "party"
@@ -95,12 +97,15 @@ end
 
 local function enableBot(bot)
     local botGuid = bot:GetGUIDLow()
+    -- A (re)joining bot starts with a clean party-chat transcript.
+    RpcEmit("bot.event.session_reset", { botGuid = botGuid })
     llmEnabledBots[botGuid] = true
     botPlayerByGuid[botGuid] = bot
 end
 
 local function disableBot(botGuid)
     llmEnabledBots[botGuid] = nil
+    RpcEmit("bot.event.session_reset", { botGuid = botGuid })
 end
 
 --------------------------------------------------------------------------

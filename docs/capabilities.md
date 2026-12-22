@@ -28,7 +28,7 @@ title: "当前支持的功能清单"
 
 | 事件 | 状态 | 门控方式 |
 |---|---|---|
-| 真人小队聊天 | ⚠️ | **每条都交给每个启用的 bot 的 LLM**,gateway 不做概率/队伍冷却/随机延迟;是否回复完全由 system prompt 里描述的推荐行为(被点名/被提问/感兴趣才回,命令式短句、他人闲聊保持沉默)+ 模型自己判断;唯一硬限制是每 bot 最小发言间隔(`reply_min_cooldown_seconds`)。回复走小队频道。代价:每句话 N 次 LLM 调用 |
+| 真人小队聊天 | ⚠️ | **每条都交给每个启用的 bot 的 LLM**,gateway 不做概率/队伍冷却/随机延迟;是否回复完全由 system prompt 里描述的推荐行为(被点名/被提问/感兴趣才回,命令式短句、他人闲聊保持沉默)+ 模型自己判断;唯一硬限制是每 bot 最小发言间隔(`reply_min_cooldown_seconds`)。回复走小队频道。**对话上下文:** 每个 bot 维护"入队之后听到的小队发言"记录(最近 `bot.party_history_lines` 条,默认 20,含自己和同队其他 bot 的 LLM 回复);bot 入队/退队时清空,新入队的 bot 看不到入队前的聊天;悄悄话和 ambient 事件不带历史。代价:每句话 N 次 LLM 调用,且 token 随历史增加 |
 | 真人悄悄话 bot | ⚠️ | 总是交给 LLM 判断(可能仍选择沉默),不做概率抽样 |
 | bot 击杀生物 | ⚠️ | 先过概率门控(`bot.ambient_reply_probability`,**默认 0 = 完全关闭**),抽中才会调用模型 |
 | bot 拾取物品 | ⚠️ | 同上 |
@@ -56,6 +56,7 @@ title: "当前支持的功能清单"
 | 过滤 Markdown 格式符号(`*` `_` `#` 反引号) | ✅ |
 | 每个 bot 独立的硬性冷却时间(与模型判断无关) | ✅ |
 | 按职业/定位(坦克/治疗/输出)动态生成人设,写入 system prompt | ⚠️ |
+| 模型"思考"模式 | ✅ | `llm.enable_thinking`,默认关闭;以 `chat_template_kwargs.enable_thinking` 发送(vLLM/SGLang/Qwen 约定),不会发给 api.openai.com;其他厂商开关用 `llm.extra_body` 合并进请求(如 DeepSeek `thinking: {type: disabled}`) |
 | 回复渠道 | ⚠️ 悄悄话事件→悄悄话回复发起者;小队聊天事件→小队频道回复;不支持喊话/公会频道 |
 
 ## 四、对外暴露的 MCP 工具(供任意 MCP 客户端/外部 Agent 调用,不只是内置 agent)

@@ -45,6 +45,12 @@ type LLMConfig struct {
 	// key itself never has to appear in the YAML file or in version
 	// control. Defaults to WOW_LLM_API_KEY.
 	APIKeyEnv string `yaml:"api_key_env"`
+	// EnableThinking turns the model's thinking/reasoning mode on (default
+	// false: faster and cheaper, which suits short in-game chat).
+	EnableThinking bool `yaml:"enable_thinking"`
+	// ExtraBody is merged into every chat-completions request body, for
+	// provider-specific switches that EnableThinking doesn't cover.
+	ExtraBody map[string]any `yaml:"extra_body"`
 }
 
 func (l LLMConfig) APIKey() string {
@@ -82,6 +88,10 @@ type BotConfig struct {
 	// is evaluated by the model at all. 0 (the default) disables ambient
 	// replies entirely; direct chat is never subject to this gate.
 	AmbientReplyProbability float64 `yaml:"ambient_reply_probability"`
+
+	// PartyHistoryLines is how many recent party-chat lines (since the bot
+	// joined the group) are shown to the model with each new party line.
+	PartyHistoryLines int `yaml:"party_history_lines"`
 }
 
 type SOAPConfig struct {
@@ -154,7 +164,7 @@ func Default() Config {
 			Model:     "gpt-4o-mini",
 			APIKeyEnv: "WOW_LLM_API_KEY",
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 10, AmbientReplyProbability: 0},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 10, AmbientReplyProbability: 0, PartyHistoryLines: 20},
 		SOAP: SOAPConfig{
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",

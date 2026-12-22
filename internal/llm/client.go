@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
@@ -44,6 +45,15 @@ type OpenAIClient struct {
 	BaseURL    string
 	APIKey     string
 	HTTPClient *http.Client
+
+	// EnableThinking turns the model's "thinking"/reasoning mode on. Default
+	// false. Sent as chat_template_kwargs.enable_thinking (the vLLM/SGLang/
+	// Qwen convention) except to api.openai.com, which has no such switch
+	// (and rejects unknown fields). ExtraBody is merged into the top level
+	// of every request for provider-specific switches (e.g. DeepSeek's
+	// {"thinking": {"type": "disabled"}}) and wins over the built-in field.
+	EnableThinking bool
+	ExtraBody      map[string]any
 
 	mu    sync.RWMutex
 	model string
@@ -94,6 +104,8 @@ type chatRequest struct {
 	Messages   []chatMessage `json:"messages"`
 	Tools      []toolSpec    `json:"tools"`
 	ToolChoice string        `json:"tool_choice"`
+
+	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
 }
 
 type chatResponse struct {
@@ -138,7 +150,11 @@ func (c *OpenAIClient) ChooseTool(ctx context.Context, systemPrompt, userMessage
 		ToolChoice: "required",
 	}
 
-	data, err := json.Marshal(reqBody)
+	if !strings.Contains(c.BaseURL, "api.openai.com") {
+		reqBody.ChatTemplateKwargs = map[string]any{"enable_thinking": c.EnableThinking}
+	}
+
+	data, err := marshalWithExtra(reqBody, c.ExtraBody)
 	if err != nil {
 		return ToolCall{}, err
 	}
@@ -178,4 +194,21 @@ func (c *OpenAIClient) ChooseTool(ctx context.Context, systemPrompt, userMessage
 
 	tc := parsed.Choices[0].Message.ToolCalls[0]
 	return ToolCall{Name: tc.Function.Name, Arguments: json.RawMessage(tc.Function.Arguments)}, nil
+}
+
+// marshalWithExtra marshals v and overlays extra's keys onto the top-level
+// JSON object.
+func marshalWithExtra(v any, extra map[string]any) ([]byte, error) {
+	data, err := json.Marshal(v)
+	if err != nil || len(extra) == 0 {
+		return data, err
+	}
+	var m map[string]any
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	for k, val := range extra {
+		m[k] = val
+	}
+	return json.Marshal(m)
 }

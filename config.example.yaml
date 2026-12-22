@@ -22,6 +22,14 @@ llm:
   # key itself here). Export it before starting the gateway, e.g.:
   #   export WOW_LLM_API_KEY=sk-...
   api_key_env: "WOW_LLM_API_KEY"
+  # Thinking/reasoning mode of the model. Default off (faster/cheaper; fine
+  # for short in-game chat). Sent as chat_template_kwargs.enable_thinking
+  # (vLLM / SGLang / Qwen convention); NOT sent to api.openai.com, which has
+  # no such switch.
+  enable_thinking: false
+  # Optional provider-specific fields merged into every request body, e.g.
+  # for DeepSeek: extra_body: {thinking: {type: disabled}}
+  # extra_body: {}
 
 database:
   # Read-only acore_world DSN, go-sql-driver/mysql format. Leave empty (and
@@ -31,6 +39,9 @@ database:
   dsn: ""
 
 bot:
+  # How many recent party-chat lines (since the bot joined its group) the
+  # model sees with each new party line. History is cleared on join/leave.
+  party_history_lines: 20
   # Hard floor on how often a single bot may speak, independent of what
   # the model decides (docs/design.md section 8.2 point 4).
   reply_min_cooldown_seconds: 10
