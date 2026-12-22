@@ -97,6 +97,7 @@ jobs:
       - name: Push image
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          docker tag wow-llm-ac-bot:ci ghcr.io/bbdxf/wow-llm-ac-bot:latest
+          # Pre-releases (v0.1.0-pre1) get only their own tag; "latest" stays on the last stable.
+          case "${{ github.ref_name }}" in *-*) ;; *) docker tag wow-llm-ac-bot:ci ghcr.io/bbdxf/wow-llm-ac-bot:latest ;; esac
           docker tag wow-llm-ac-bot:ci ghcr.io/bbdxf/wow-llm-ac-bot:${{ github.ref_name }}
           docker push ghcr.io/bbdxf/wow-llm-ac-bot --all-tags
