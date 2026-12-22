@@ -211,3 +211,10 @@ func (l *Limited) lowestWaiter() *list.Element {
 	}
 	return worst
 }
+
+// Stats reports how many requests are in flight and how many are waiting.
+func (l *Limited) Stats() (active, waiting int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.active, l.waiters.Len()
+}

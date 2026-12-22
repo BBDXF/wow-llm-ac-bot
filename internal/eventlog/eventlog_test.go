@@ -49,3 +49,27 @@ func TestDefaultCapacityWhenNonPositive(t *testing.T) {
 		t.Fatalf("expected default capacity 200, got %d", l.capacity)
 	}
 }
+
+func TestIDsAndSince(t *testing.T) {
+	l := New(10)
+	for _, s := range []string{"a", "b", "c", "d"} {
+		l.Add(Entry{Text: s})
+	}
+	got := l.Since(2, 0)
+	if len(got) != 2 || got[0].ID != 3 || got[1].Text != "d" {
+		t.Fatalf("unexpected Since(2): %+v", got)
+	}
+	if got := l.Since(0, 2); len(got) != 2 || got[0].Text != "c" {
+		t.Fatalf("limit must keep the newest: %+v", got)
+	}
+}
+
+func TestLinesCapturesCompleteLinesOnly(t *testing.T) {
+	b := NewLines(2)
+	b.Write([]byte("one\ntw"))
+	b.Write([]byte("o\nthree\npartial"))
+	got := b.Since(0, 0)
+	if len(got) != 2 || got[0].Text != "two" || got[1].Text != "three" {
+		t.Fatalf("expected last 2 complete lines, got %+v", got)
+	}
+}

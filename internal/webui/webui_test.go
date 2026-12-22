@@ -127,3 +127,28 @@ func TestConfigPostRejectsInvalid(t *testing.T) {
 		t.Fatalf("expected 400, got %d", rec.Code)
 	}
 }
+
+func TestLogsAndStatusEndpoints(t *testing.T) {
+	s := newTestServer()
+	lines := eventlog.NewLines(10)
+	lines.Write([]byte("hello gateway\n"))
+	s.SetLines(lines)
+	s.SetStatus(func() map[string]any { return map[string]any{"acConnected": true} })
+
+	rec := doReq(t, s, http.MethodGet, "/api/logs", "", "admin", "secret")
+	if !strings.Contains(rec.Body.String(), "hello gateway") {
+		t.Fatalf("logs missing line: %s", rec.Body.String())
+	}
+	rec = doReq(t, s, http.MethodGet, "/api/status", "", "admin", "secret")
+	if !strings.Contains(rec.Body.String(), `"acConnected":true`) {
+		t.Fatalf("status missing field: %s", rec.Body.String())
+	}
+}
+
+func TestEventsSince(t *testing.T) {
+	s := newTestServer() // holds one entry with id 1
+	rec := doReq(t, s, http.MethodGet, "/api/events?since=1", "", "admin", "secret")
+	if strings.TrimSpace(rec.Body.String()) != "[]" && strings.TrimSpace(rec.Body.String()) != "null" {
+		t.Fatalf("expected no entries after id 1, got %s", rec.Body.String())
+	}
+}

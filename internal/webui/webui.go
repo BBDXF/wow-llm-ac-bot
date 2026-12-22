@@ -36,7 +36,18 @@ type Server struct {
 	username string
 	password string
 	mux      *http.ServeMux
+
+	// lines (gateway log capture) and status are optional extras wired by
+	// cmd/gateway; the endpoints degrade to empty answers when unset.
+	lines  *eventlog.Lines
+	status func() map[string]any
 }
+
+// SetLines provides the captured gateway log output served at /api/logs.
+func (s *Server) SetLines(l *eventlog.Lines) { s.lines = l }
+
+// SetStatus provides the runtime snapshot served at /api/status.
+func (s *Server) SetStatus(f func() map[string]any) { s.status = f }
 
 // New builds the dashboard handler. username/password must both be
 // non-empty -- callers (cmd/gateway) are expected to refuse to start the
@@ -48,6 +59,8 @@ func New(store *config.Store, log *eventlog.Log, b Bridge, username, password st
 	mux.HandleFunc("/api/events", s.handleEvents)
 	mux.HandleFunc("/api/bots", s.handleBots)
 	mux.HandleFunc("/api/config", s.handleConfig)
+	mux.HandleFunc("/api/logs", s.handleLogs)
+	mux.HandleFunc("/api/status", s.handleStatus)
 	s.mux = mux
 	return s
 }
@@ -155,13 +168,46 @@ func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	_ = indexTemplate.Execute(w, nil)
 }
 
-func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	n := 100
-	if v := r.URL.Query().Get("n"); v != "" {
-		fmt.Sscanf(v, "%d", &n)
+// queryUint/queryInt read optional numeric query parameters.
+func queryUint(r *http.Request, key string) uint64 {
+	var v uint64
+	fmt.Sscanf(r.URL.Query().Get(key), "%d", &v)
+	return v
+}
+
+func queryInt(r *http.Request, key string, def int) int {
+	v := def
+	if raw := r.URL.Query().Get(key); raw != "" {
+		fmt.Sscanf(raw, "%d", &v)
 	}
-	entries := s.eventLog.Recent(n)
-	writeJSON(w, entries)
+	return v
+}
+
+// handleEvents: GET /api/events?since=<id>&limit=<n> -- entries with
+// id > since, oldest first (limit defaults to 500; the newest are kept).
+// "?n=" is accepted as a legacy alias of limit.
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	limit := queryInt(r, "limit", queryInt(r, "n", 500))
+	writeJSON(w, s.eventLog.Since(queryUint(r, "since"), limit))
+}
+
+// handleLogs: GET /api/logs?since=<id>&limit=<n> -- captured gateway log lines.
+func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
+	if s.lines == nil {
+		writeJSON(w, []eventlog.Line{})
+		return
+	}
+	writeJSON(w, s.lines.Since(queryUint(r, "since"), queryInt(r, "limit", 500)))
+}
+
+// handleStatus: GET /api/status -- runtime snapshot (AC connection, LLM
+// queue, uptime, ...), assembled by cmd/gateway.
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	if s.status == nil {
+		writeJSON(w, map[string]any{})
+		return
+	}
+	writeJSON(w, s.status())
 }
 
 func (s *Server) handleBots(w http.ResponseWriter, r *http.Request) {

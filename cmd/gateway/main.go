@@ -25,6 +25,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"flag"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -49,7 +50,10 @@ func main() {
 	configPath := flag.String("config", "", "path to config.yaml (optional; built-in defaults are used if omitted)")
 	flag.Parse()
 
-	log.SetOutput(os.Stdout)
+	// Tee the process log into a ring buffer so the dashboard can show it.
+	logLines := eventlog.NewLines(3000)
+	log.SetOutput(io.MultiWriter(os.Stdout, logLines))
+	startedAt := time.Now()
 
 	cfg := config.Default()
 	if *configPath != "" {
@@ -175,6 +179,30 @@ func main() {
 				firstNonEmpty(cfg.WebUI.PasswordEnv, "WOW_LLM_WEBUI_PASSWORD"))
 		}
 		webuiSrv := webui.New(cfgStore, ag.EventLog, bridgeSrv, cfg.WebUI.Username, password)
+		webuiSrv.SetLines(logLines)
+		webuiSrv.SetStatus(func() map[string]any {
+			active, waiting := limited.Stats()
+			hf := cfgStore.HotFields()
+			return map[string]any{
+				"uptimeSeconds": int(time.Since(startedAt).Seconds()),
+				"acConnected":   bridgeSrv.ActiveConn() != nil,
+				"llm": map[string]any{
+					"baseUrl":        cfg.LLM.BaseURL,
+					"model":          hf.LLMModel,
+					"enableThinking": cfg.LLM.EnableThinking,
+					"contextTokens":  contextTokens,
+					"maxConcurrency": cfg.LLM.MaxConcurrency,
+					"inFlight":       active,
+					"queued":         waiting,
+					"hasApiKey":      cfg.LLM.APIKey() != "",
+				},
+				"features": map[string]any{
+					"soap":      cfg.SOAP.Enabled,
+					"webSearch": cfg.WebSearch.APIKey() != "",
+					"database":  cfg.Database.ResolvedDSN() != "",
+				},
+			}
+		})
 		webuiHTTP := &http.Server{Addr: cfg.WebUI.Listen, Handler: webuiSrv}
 		servers = append(servers, webuiHTTP)
 		go runServer("webui", webuiHTTP)

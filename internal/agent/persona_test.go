@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
 )
 
 func TestPersonaDeterministicAndGendered(t *testing.T) {
@@ -141,5 +143,42 @@ func TestContextGuardOffWhenUnknown(t *testing.T) {
 	a := New(&fakeLLM{toolName: "no_action"}, &fakeBridge{}, 0)
 	if a.contextLimit() != 0 {
 		t.Fatalf("guard must be off when the context window is unknown")
+	}
+}
+
+func TestDecisionTraceRecordedWithPromptsAndBotName(t *testing.T) {
+	fb := &fakeBridge{profile: json.RawMessage(`{"name":"Lyra","class":5,"race":1}`)}
+	a := New(&fakeLLM{toolName: "bot_say", toolArgs: `{"text":"hi"}`}, fb, 0)
+	a.EventLog = eventlog.New(20)
+
+	_ = a.DecideChat(context.Background(), ChatEvent{BotGuid: 7, From: "Andy", Text: "hello"})
+
+	var trace *eventlog.Entry
+	for _, e := range a.EventLog.Recent(0) {
+		if e.Kind == eventlog.KindDecision {
+			e := e
+			trace = &e
+		}
+	}
+	if trace == nil || trace.Tool != "bot_say" || !strings.Contains(trace.SystemPrompt, "Lyra") || !strings.Contains(trace.UserMessage, "hello") {
+		t.Fatalf("missing/incomplete decision trace: %+v", trace)
+	}
+	if trace.BotName != "Lyra" {
+		t.Fatalf("expected bot name from profile, got %q", trace.BotName)
+	}
+}
+
+func TestFailedDecisionLogsErrorEntry(t *testing.T) {
+	a := New(&fakeLLM{err: errors.New("boom")}, &fakeBridge{}, 0)
+	a.EventLog = eventlog.New(20)
+	_ = a.DecideChat(context.Background(), ChatEvent{BotGuid: 7, From: "Andy", Text: "x"})
+	found := false
+	for _, e := range a.EventLog.Recent(0) {
+		if e.Kind == eventlog.KindError && strings.Contains(e.Error, "boom") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("expected an error entry on the dashboard log")
 	}
 }

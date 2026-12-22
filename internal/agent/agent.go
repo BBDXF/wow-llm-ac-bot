@@ -132,6 +132,7 @@ type Agent struct {
 	history                 map[uint32][]historyLine // per-bot party transcript since joining
 	botGroup                map[uint32]string        // bot -> group id last seen in party chat
 	states                  map[uint32]cachedState   // bot -> self/party review, fetched lazily
+	names                   map[uint32]string        // bot guid -> character name (for the dashboard)
 }
 
 type cachedState struct {
@@ -149,6 +150,7 @@ func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
 		history:     map[uint32][]historyLine{},
 		botGroup:    map[uint32]string{},
 		states:      map[uint32]cachedState{},
+		names:       map[uint32]string{},
 		StateTTL:    5 * time.Minute,
 
 		ContextResetRatio: 0.8,
@@ -199,7 +201,7 @@ func (a *Agent) HandleChatEvent(params json.RawMessage) {
 		return
 	}
 
-	a.logEvent(eventlog.Entry{Kind: eventlog.KindChatIn, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
+	a.logEvent(eventlog.Entry{Kind: eventlog.KindChatIn, Channel: channelWhisper, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -227,7 +229,7 @@ func (a *Agent) HandleAmbientEvent(params json.RawMessage) {
 		return
 	}
 
-	a.logEvent(eventlog.Entry{Kind: eventlog.KindAmbientIn, BotGuid: ev.BotGuid, Text: ev.Kind + ": " + ev.Detail})
+	a.logEvent(eventlog.Entry{Kind: eventlog.KindAmbientIn, Channel: "ambient", BotGuid: ev.BotGuid, Text: ev.Kind + ": " + ev.Detail})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -251,7 +253,7 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 		return
 	}
 
-	a.logEvent(eventlog.Entry{Kind: eventlog.KindPartyIn, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
+	a.logEvent(eventlog.Entry{Kind: eventlog.KindPartyIn, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 	prior := a.recordPartyLine(ev)
 
 	// Queue time counts against this deadline, so a stale unaddressed line
@@ -340,7 +342,17 @@ func (a *Agent) DecideAmbient(ctx context.Context, ev AmbientEvent) error {
 	return a.decide(ctx, ev.BotGuid, BuildAmbientUserMessage(ev), BuildAmbientUserMessage(ev), channelWhisper, nil)
 }
 
+// decide runs one decision and records any failure on the dashboard's event
+// log (the error is also returned for the caller's stdout log).
 func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, fallbackMessage, channel string, onReset func()) error {
+	err := a.decideInner(ctx, botGuid, userMessage, fallbackMessage, channel, onReset)
+	if err != nil {
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindError, Channel: channel, BotGuid: botGuid, Error: err.Error()})
+	}
+	return err
+}
+
+func (a *Agent) decideInner(ctx context.Context, botGuid uint32, userMessage, fallbackMessage, channel string, onReset func()) error {
 	// Hard rate-limit floor, independent of the model (8.2 point 4).
 	if !a.allowedToSpeak(botGuid) {
 		log.Printf("agent: bot %d is in cooldown, skipping without calling the model", botGuid)
@@ -369,14 +381,23 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, fallbac
 		}
 	}
 
+	started := time.Now()
 	tc, err := a.LLM.ChooseTool(ctx, systemPrompt, userMessage, []llm.Tool{botSayTool, noActionTool})
+	trace := eventlog.Entry{
+		Kind: eventlog.KindDecision, Channel: channel, BotGuid: botGuid,
+		Tool: tc.Name, LatencyMs: time.Since(started).Milliseconds(),
+		SystemPrompt: systemPrompt, UserMessage: userMessage,
+	}
 	if err != nil {
+		trace.Error = err.Error()
+		a.logEvent(trace)
 		return fmt.Errorf("llm.ChooseTool: %w", err)
 	}
+	a.logEvent(trace)
 
 	switch tc.Name {
 	case "no_action":
-		a.logEvent(eventlog.Entry{Kind: eventlog.KindNoAction, BotGuid: botGuid})
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindNoAction, Channel: channel, BotGuid: botGuid})
 		return nil
 	case "bot_say":
 		var args struct {
@@ -388,7 +409,7 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, fallbac
 		text := mcpserver.SanitizeOutboundText(args.Text)
 		if text == "" {
 			log.Printf("agent: bot %d bot_say text was empty after sanitization, treating as no_action", botGuid)
-			a.logEvent(eventlog.Entry{Kind: eventlog.KindNoAction, BotGuid: botGuid})
+			a.logEvent(eventlog.Entry{Kind: eventlog.KindNoAction, Channel: channel, BotGuid: botGuid})
 			return nil
 		}
 		if err := a.Bridge.Notify("bot.say", map[string]any{"botGuid": botGuid, "text": text, "channel": channel}); err != nil {
@@ -402,7 +423,7 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, fallbac
 			}
 			a.recordBotPartySay(botGuid, name, text)
 		}
-		a.logEvent(eventlog.Entry{Kind: eventlog.KindBotSay, BotGuid: botGuid, Text: text})
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindBotSay, Channel: channel, BotGuid: botGuid, Text: text})
 		return nil
 	default:
 		// Defensive: the model chose something outside the two tools we
@@ -415,6 +436,11 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage, fallbac
 func (a *Agent) logEvent(e eventlog.Entry) {
 	if a.EventLog == nil {
 		return
+	}
+	if e.BotName == "" {
+		a.mu.Lock()
+		e.BotName = a.names[e.BotGuid]
+		a.mu.Unlock()
 	}
 	a.EventLog.Add(e)
 }
@@ -430,6 +456,13 @@ func (a *Agent) fetchProfile(ctx context.Context, botGuid uint32) *Profile {
 		return nil
 	}
 	var p Profile
+	defer func() {
+		if p.Name != "" {
+			a.mu.Lock()
+			a.names[botGuid] = p.Name
+			a.mu.Unlock()
+		}
+	}()
 	if err := json.Unmarshal(result, &p); err != nil {
 		log.Printf("agent: decoding bot.query.profile result for bot %d, using generic persona: %v", botGuid, err)
 		return nil
