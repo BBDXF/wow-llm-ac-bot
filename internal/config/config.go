@@ -1,0 +1,102 @@
+// Package config loads the gateway's runtime configuration from a YAML file,
+// with environment variable overrides for secrets (API keys, DB passwords
+// should never live in the YAML file itself -- see deploy/deploy.md).
+package config
+
+import (
+	"fmt"
+	"os"
+
+	"gopkg.in/yaml.v3"
+)
+
+type Config struct {
+	Bridge   BridgeConfig   `yaml:"bridge"`
+	MCP      MCPConfig      `yaml:"mcp"`
+	LLM      LLMConfig      `yaml:"llm"`
+	Database DatabaseConfig `yaml:"database"`
+	Bot      BotConfig      `yaml:"bot"`
+}
+
+type BridgeConfig struct {
+	// Listen is the address the bridge WebSocket server binds to, e.g.
+	// ":8787". mod-llm-bridge's LlmBridge.GatewayUrl must point here.
+	Listen string `yaml:"listen"`
+	Path   string `yaml:"path"`
+}
+
+type MCPConfig struct {
+	// Listen is the address the MCP server (tools/list, tools/call) binds
+	// to, e.g. ":8788".
+	Listen string `yaml:"listen"`
+	Path   string `yaml:"path"`
+}
+
+type LLMConfig struct {
+	// BaseURL of an OpenAI-compatible Chat Completions API
+	// (https://api.openai.com/v1, a self-hosted vLLM/Ollama OpenAI-compat
+	// endpoint, Azure OpenAI's compat endpoint, etc).
+	BaseURL string `yaml:"base_url"`
+	Model   string `yaml:"model"`
+	// APIKeyEnv names the environment variable holding the API key, so the
+	// key itself never has to appear in the YAML file or in version
+	// control. Defaults to WOW_LLM_API_KEY.
+	APIKeyEnv string `yaml:"api_key_env"`
+}
+
+func (l LLMConfig) APIKey() string {
+	name := l.APIKeyEnv
+	if name == "" {
+		name = "WOW_LLM_API_KEY"
+	}
+	return os.Getenv(name)
+}
+
+type DatabaseConfig struct {
+	// DSN for a read-only connection to AzerothCore's acore_world
+	// database, in go-sql-driver/mysql format, e.g.
+	// "readonly:pass@tcp(127.0.0.1:3306)/acore_world". May also be
+	// supplied via the WOW_LLM_DB_DSN environment variable instead of
+	// being written to the YAML file.
+	DSN string `yaml:"dsn"`
+}
+
+func (d DatabaseConfig) ResolvedDSN() string {
+	if v := os.Getenv("WOW_LLM_DB_DSN"); v != "" {
+		return v
+	}
+	return d.DSN
+}
+
+type BotConfig struct {
+	// ReplyMinCooldownSeconds is the hard rate-limit floor per bot,
+	// independent of whatever the LLM/classifier decides (docs/design.md
+	// section 8.2, point 4).
+	ReplyMinCooldownSeconds int `yaml:"reply_min_cooldown_seconds"`
+}
+
+func Default() Config {
+	return Config{
+		Bridge: BridgeConfig{Listen: ":8787", Path: "/bridge"},
+		MCP:    MCPConfig{Listen: ":8788", Path: "/mcp"},
+		LLM: LLMConfig{
+			BaseURL:   "https://api.openai.com/v1",
+			Model:     "gpt-4o-mini",
+			APIKeyEnv: "WOW_LLM_API_KEY",
+		},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 10},
+	}
+}
+
+// Load reads a YAML config file and applies it on top of Default().
+func Load(path string) (Config, error) {
+	cfg := Default()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return cfg, fmt.Errorf("reading config file %s: %w", path, err)
+	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return cfg, fmt.Errorf("parsing config file %s: %w", path, err)
+	}
+	return cfg, nil
+}

@@ -1,0 +1,36 @@
+# Example gateway configuration. Copy to config.yaml and adjust.
+#
+# Secrets (LLM API key, database password) should NOT be written into this
+# file -- use the environment variables noted below instead, so the config
+# file itself stays safe to commit/share.
+
+bridge:
+  # mod-llm-bridge's LlmBridge.GatewayUrl must point at ws://<this host>:<listen>/bridge
+  listen: ":8787"
+  path: "/bridge"
+
+mcp:
+  # Any MCP client (including external multi-agent setups planned for
+  # stage 5) talks to http://<this host>:<listen>/mcp
+  listen: ":8788"
+  path: "/mcp"
+
+llm:
+  base_url: "https://api.openai.com/v1"
+  model: "gpt-4o-mini"
+  # Name of the environment variable holding the API key (never put the
+  # key itself here). Export it before starting the gateway, e.g.:
+  #   export WOW_LLM_API_KEY=sk-...
+  api_key_env: "WOW_LLM_API_KEY"
+
+database:
+  # Read-only acore_world DSN, go-sql-driver/mysql format. Leave empty (and
+  # omit this file's dsn) to disable lookup_quest/lookup_item and instead
+  # set WOW_LLM_DB_DSN in the environment:
+  #   export WOW_LLM_DB_DSN="readonly:pass@tcp(127.0.0.1:3306)/acore_world"
+  dsn: ""
+
+bot:
+  # Hard floor on how often a single bot may speak, independent of what
+  # the model decides (docs/design.md section 8.2 point 4).
+  reply_min_cooldown_seconds: 10

@@ -348,12 +348,26 @@ Agent 收到事件不代表它必须"说点什么"——真实需求里，多数
 - `lua_scripts/llm_bridge_echo_test.lua` + `test/gateway_stub.py` 假网关 + CI 集成测试脚本。
 - **完成标志**：自动化 CI 测试里，四原语全部完成一次真实 WebSocket+JSON-RPC 往返。GitHub Actions `run 50940099354` 成功，日志含 `PASS: all round-trip markers found`。
 
-### 阶段 3：接入 MCP Server + 单一 LLM Agent（进行中，本仓库）
+### 阶段 3：接入 MCP Server + 单一 LLM Agent ✅ 代码完成,待真实 LLM/游戏联调
 
-- gateway（本仓库）实现最小 MCP Server：`bot_say`、`bot_query_profile`、`list_active_bots`、`lookup_quest/item`（直连数据库）。
-- 接一个 LLM，工具集只给 `bot_say` + `no_action` 两个，先不给 `web_search`、不给交易/战斗相关工具。
-- 实现第八节的最低限度门控：强制 `tool_choice` 必选、内容长度截断、过滤 Markdown。
-- **完成标志**：真人私聊 bot 问一个本地数据库能查到的问题，bot 能给出合理回答；真人随便聊点无关的话，bot 大概率选择 `no_action` 或给出得体但简短的回应，不刷屏、不出戏。
+- gateway(本仓库)实现了最小 MCP Server(`internal/mcpserver`)：`bot_say`、
+  `bot_query_profile`、`list_active_bots`、`lookup_quest`/`lookup_item`(直连
+  数据库,`internal/worlddb`)。
+- 接了一个 LLM(`internal/llm`，OpenAI 兼容 Chat Completions API),工具集只给
+  `bot_say` + `no_action` 两个(`internal/agent`)。
+- 实现了第八节的最低限度门控：强制 `tool_choice=required`、内容长度截断
+  (255 字节)、过滤 Markdown(`mcpserver.SanitizeOutboundText`)、每 bot 硬性
+  冷却限流。
+- `lua_scripts/llm_bridge_bot.lua`：真实协议实现(手动 `!llm on/off` 开关 +
+  悄悄话转发 + bot.say/bot.query.profile/bot.list_active 处理器)。
+- **完成标志(代码/自动化测试层面)**：`internal/integration` 下的
+  `TestStage3ClosedLoopBotSay`/`TestStage3ClosedLoopNoAction` 用真实 WebSocket
+  连接 + 真实 JSON-RPC 编解码 + 真实 agent 决策逻辑(只有 LLM 换成脚本化假
+  实现),完整跑通"收到 bot.event.chat → agent 决策 → bot_say 或沉默"的闭环。
+- **尚未验证(需要真实环境)**：真人在真实 WoW 客户端里私聊 bot、真实 LLM
+  API、真实 mod-ale Lua API 调用(`GetPlayerbotsMgr`/`PlayerbotAI:Whisper` 等,
+  见 `llm_bridge_bot.lua` 文件头注释)——这些无法在当前 CI 环境里自动化验证,
+  需要在实际部署后人工确认，详见 `deploy/deploy.md`"已知限制"小节。
 
 ### 阶段 4：扩大启用范围 + 补齐事件门控
 
