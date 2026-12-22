@@ -27,6 +27,9 @@ llm:
   # (vLLM / SGLang / Qwen convention); NOT sent to api.openai.com, which has
   # no such switch.
   enable_thinking: false
+  # Self-signed certificate on a self-hosted endpoint? Set true to skip TLS
+  # verification (default false).
+  insecure_skip_verify: false
   # Optional provider-specific fields merged into every request body, e.g.
   # for DeepSeek: extra_body: {thinking: {type: disabled}}
   # extra_body: {}

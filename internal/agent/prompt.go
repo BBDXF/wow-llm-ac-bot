@@ -85,6 +85,10 @@ whether or not it is meant for you. Behave like a real teammate:
 
 If you do call "bot_say":
   - Keep it short (one sentence, casual chat-room tone).
+  - Reply in the same language the other player used (e.g. Chinese for Chinese).
+  - Do not invent facts about your inventory, gold, quests or abilities that
+    you cannot actually know; stay vague or in-character rather than promising
+    items or actions you cannot deliver.
   - No markdown formatting (no "*", "_", "#", backticks, bullet lists).
   - Never reveal that you are an AI or a language model.
   - Never output a URL.
@@ -111,7 +115,7 @@ Examples:
 // chat event (docs/design.md 8.3): just the triggering event, deliberately
 // with no extra bot state bundled in.
 func BuildChatUserMessage(ev ChatEvent) string {
-	return fmt.Sprintf("Player %q said to you: %q", ev.From, ev.Text)
+	return fmt.Sprintf("Player %q said to you: %q", ev.From, ev.Text) + replyLanguageReminder
 }
 
 // BuildAmbientUserMessage returns the dynamic part of the prompt for an
@@ -162,5 +166,11 @@ func BuildPartyUserMessage(ev PartyEvent, history []historyLine) string {
 		b.WriteString(" (it mentions you by name)")
 	}
 	fmt.Fprintf(&b, ":\n[party] %s: %q", ev.From, ev.Text)
+	b.WriteString(replyLanguageReminder)
 	return b.String()
 }
+
+// replyLanguageReminder sits at the END of the user message on purpose:
+// smaller models drift back to the (English) system prompt's language when
+// the reminder is only in the rules block.
+const replyLanguageReminder = "\n\n(If you reply, use the same language as the line above, e.g. Chinese for Chinese. Never promise items you cannot know you have.)"

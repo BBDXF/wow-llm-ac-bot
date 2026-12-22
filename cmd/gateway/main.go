@@ -21,6 +21,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"flag"
@@ -69,6 +70,10 @@ func main() {
 	bridgeSrv := bridge.NewServer()
 
 	llmClient := llm.NewOpenAIClient(cfg.LLM.BaseURL, cfg.LLM.APIKey(), cfg.LLM.Model)
+	if cfg.LLM.InsecureSkipVerify {
+		log.Println("gateway: llm.insecure_skip_verify is true, TLS certificates of the LLM endpoint are NOT verified")
+		llmClient.HTTPClient.Transport = &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}
+	}
 	llmClient.EnableThinking = cfg.LLM.EnableThinking
 	llmClient.ExtraBody = cfg.LLM.ExtraBody
 	ag := agent.New(llmClient, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)

@@ -111,6 +111,10 @@ title: "当前支持的功能清单"
   打进同一个离线镜像/compose——需要先在 `AzerothCore-portable-builds` 仓库
   新增镜像发布流程,是单独排期的后续工作,不在当前范围
 
+## 六点五、模拟测试(`cmd/simulate`)
+
+`go run ./cmd/simulate` 扮演 AC 端连到本地 gateway,发送一段悄悄话 + 队伍聊天脚本(3 个 bot、一个队伍),打印 bot 的回复。2026-12 用自建 llama.cpp 上的 `qwen4-35b-a3b`(自签 TLS,`llm.insecure_skip_verify: true`)实测:点名的 bot 回复、命令式短句(`follow`、`+tank`)沉默、多 bot 各自回应并能引用上文;发现并修复了模型偶尔切英文、虚构背包物品的问题(提示词末尾加语言提醒)。**这只验证了 gateway↔LLM 这一半,没有验证 Lua/真实游戏那一半。**
+
 ## 七、如何验证某个功能在你的服务器上到底能不能用
 
 凡标 ⚠️ 的功能,都只经过"协议/代码逻辑层面"的自动化测试,没有对照真实

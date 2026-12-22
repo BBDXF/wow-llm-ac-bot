@@ -48,6 +48,9 @@ type LLMConfig struct {
 	// EnableThinking turns the model's thinking/reasoning mode on (default
 	// false: faster and cheaper, which suits short in-game chat).
 	EnableThinking bool `yaml:"enable_thinking"`
+	// InsecureSkipVerify disables TLS certificate verification for the LLM
+	// endpoint (self-signed certs on a LAN/self-hosted server). Default false.
+	InsecureSkipVerify bool `yaml:"insecure_skip_verify"`
 	// ExtraBody is merged into every chat-completions request body, for
 	// provider-specific switches that EnableThinking doesn't cover.
 	ExtraBody map[string]any `yaml:"extra_body"`
