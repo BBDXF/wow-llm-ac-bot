@@ -1,14 +1,21 @@
 --[[
-    Production Lua script for the Wow_LLM_AC_BOT stage-3 closed loop.
+    Production Lua script for the Wow_LLM_AC_BOT closed loop (stages 3-5).
 
     Unlike mod-llm-bridge's own lua_scripts/llm_bridge_echo_test.lua (which
     only exists to exercise the wire format with canned replies in CI),
     THIS file defines the actual protocol used by this repo's gateway
-    (cmd/gateway, internal/agent) and calls real mod-playerbots Lua APIs.
+    (cmd/gateway, internal/agent, internal/mcpserver) and calls real
+    mod-playerbots Lua APIs.
 
     Protocol (must match internal/agent/agent.go and internal/mcpserver/tools.go):
       AC -> gateway  RpcEmit("bot.event.chat", {botGuid, from, text})
-                     -- a player whispered an LLM-enabled bot
+                     -- a player whispered an LLM-enabled bot (always evaluated)
+      AC -> gateway  RpcEmit("bot.event.ambient", {botGuid, kind, detail})
+                     -- kill/loot/zone-change (stage 4); gateway probability-gates
+                     -- these BEFORE calling the LLM, see internal/agent
+      AC -> gateway  RpcEmit("bot.event.trade_decision", {botGuid, otherName, allowed})
+                     -- observability only (stage 5) -- the actual allow/deny
+                     -- decision is made synchronously in Lua, see "Trade" section
       gateway -> AC  RpcRegisterNotification("bot.say", {botGuid, text})
                      -- the agent decided to reply; whisper it back
       gateway -> AC  RpcRegisterHandler("bot.query.profile", {botGuid})
@@ -16,44 +23,58 @@
       gateway -> AC  RpcRegisterHandler("bot.list_active", {})
                      -- returns [{botGuid, name, class, race}, ...]
 
-    Scope (docs/design.md section 10, stage 3): manual enable/disable via a
-    "!llm on" / "!llm off" whisper to the bot, single shared persona
-    (no per-bot prompt customization yet -- that's stage 4), only reacts to
-    direct whispers (no ambient events yet -- also stage 4).
-
     IMPORTANT -- needs on-server verification before relying on it:
     the exact mod-ale Lua API calls below (GetPlayerbotsMgr, GetPlayerbotAI,
-    PlayerbotAI:Whisper, Player:IsTank/IsHealer/IsDps/GetClass/GetRace) were
-    confirmed against mod-ale's C++ source
-    (src/LuaEngine/methods/Playerbots/*.h, src/LuaEngine/LuaFunctions.cpp)
-    but have NOT been exercised against a live, running worldserver with a
-    real player and a real playerbot (no WoW client is available in this
-    project's CI -- see docs/repos.md "CI 职责划分"). Treat first real
-    deployment as the actual acceptance test for this file, and watch
-    Server.log / worldserver_stdout.log closely the first time a real
-    player whispers a bot with this script loaded.
+    PlayerbotAI:Whisper, Player:IsTank/IsHealer/IsDps/GetClass/GetRace,
+    RegisterGroupEvent/RegisterPlayerEvent hook signatures and event numbers)
+    were confirmed against mod-ale's actual C++ source
+    (src/LuaEngine/Hooks.h, src/LuaEngine/methods/Playerbots/*.h,
+    src/LuaEngine/LuaFunctions.cpp) but have NOT been exercised against a
+    live, running worldserver with real players and real playerbots (no WoW
+    client is available in this project's CI -- see docs/repos.md "CI 职责
+    划分"). The ambient-event parameter shapes (killed creature / looted
+    item objects) are read defensively (pcall) for exactly this reason: if
+    the live server's objects don't expose the method we guessed, we drop
+    that one detail field instead of erroring the whole hook out. Treat
+    first real deployment as the actual acceptance test for this file.
 ]]
 
 -- botGuid (GUID low part, via Player:GetGUIDLow()) -> true, for bots a
--- player has opted into LLM interaction with. This table is the entirety
--- of the "LLM enabled registry" from docs/design.md section 6.2 gap 1 for
--- stage 3 (manual toggle only; stage 4 adds automatic group-based
--- enable/disable).
+-- player has opted into LLM interaction with (docs/design.md section 6.2
+-- gap 1). Populated automatically via group membership (see "Auto
+-- enable/disable" below); "!llm on/off" whispers remain as a manual
+-- override/fallback.
 local llmEnabledBots = {}
 
--- botGuid -> cached Player object for the bot, refreshed on every whisper
--- so bot.say/bot.query.profile handlers (which run slightly later, after
--- a round trip to the gateway) don't need to reconstruct an ObjectGuid
--- from scratch. Always re-validate with isBotStillValid() before use --
--- mirrors mod-ale's own LuaPlayerBotAI::GetBotOrNull safety check.
+-- botGuid -> cached Player object for the bot, refreshed whenever we see
+-- the bot in a hook, so handlers that run after a gateway round trip don't
+-- need to reconstruct an ObjectGuid from scratch. Always re-validate with
+-- isBotStillValid() before use -- mirrors mod-ale's own
+-- LuaPlayerBotAI::GetBotOrNull safety check.
 local botPlayerByGuid = {}
 
 -- botGuid -> name of the player who should receive the bot's reply
 -- (PlayerbotAI:Whisper takes a receiver *name*, not a Player object).
 local lastWhisperFrom = {}
 
+-- botGuid -> os.time() of the last ambient event actually forwarded, used
+-- only to avoid flooding RpcEmit itself when a bot is, e.g., looting
+-- rapidly; the real "should the bot actually reply" rate limiting is the
+-- gateway's job (internal/agent, per-bot cooldown) -- this is a much
+-- cheaper, coarser pre-filter purely to reduce wire chatter.
+local lastAmbientEmit = {}
+local AMBIENT_EMIT_MIN_INTERVAL_SECONDS = 2
+
 local function isBotStillValid(bot)
     return bot ~= nil and bot:IsInWorld() and not bot:IsDuringRemoveFromWorld()
+end
+
+local function isPlayerbot(player)
+    if not player then
+        return false
+    end
+    local ok, botAI = pcall(function() return GetPlayerbotsMgr():GetPlayerbotAI(player) end)
+    return ok and botAI ~= nil
 end
 
 local function botProfile(bot)
@@ -66,6 +87,22 @@ local function botProfile(bot)
         isDps = bot:IsDps(),
     }
 end
+
+local function enableBot(bot)
+    local botGuid = bot:GetGUIDLow()
+    llmEnabledBots[botGuid] = true
+    botPlayerByGuid[botGuid] = bot
+end
+
+local function disableBot(botGuid)
+    llmEnabledBots[botGuid] = nil
+end
+
+--------------------------------------------------------------------------
+-- Direct chat (stage 3): always evaluated by the agent, no probability
+-- gating -- a player speaking directly to the bot always deserves a
+-- (possibly silent) decision, per docs/design.md section 8.2.1.
+--------------------------------------------------------------------------
 
 -- PLAYER_EVENT_ON_WHISPER = 19, signature:
 -- (event, player, msg, Type, lang, receiver)
@@ -80,16 +117,15 @@ RegisterPlayerEvent(19, function(event, player, msg, Type, lang, receiver)
 
     local botGuid = receiver:GetGUIDLow()
 
-    -- Manual enable/disable, stage 3 scope. Stage 4 replaces this with
-    -- automatic group-join/leave detection (docs/design.md section 10).
+    -- Manual enable/disable: kept as a fallback for solo testing even
+    -- though stage 4 makes group membership the normal trigger.
     local lowerMsg = string.lower(msg)
     if lowerMsg == "!llm on" then
-        llmEnabledBots[botGuid] = true
-        botPlayerByGuid[botGuid] = receiver
+        enableBot(receiver)
         receiver:SendBroadcastMessage("[LLM] enabled for this bot.")
         return
     elseif lowerMsg == "!llm off" then
-        llmEnabledBots[botGuid] = nil
+        disableBot(botGuid)
         return
     end
 
@@ -148,4 +184,120 @@ RpcRegisterHandler("bot.list_active", function(args)
         end
     end
     return result
+end)
+
+--------------------------------------------------------------------------
+-- Auto enable/disable via group membership (stage 4, docs/design.md
+-- section 10 stage 4 bullet 1, replacing the stage-3 manual-only toggle).
+--------------------------------------------------------------------------
+
+-- GROUP_EVENT_ON_MEMBER_ADD = 1, signature: (event, group, guid)
+RegisterGroupEvent(1, function(event, group, guid)
+    local player = GetPlayerByGUID(guid)
+    if not isPlayerbot(player) then
+        return
+    end
+    enableBot(player)
+    print("[LlmBridgeBot] bot " .. player:GetName() .. " auto-enabled (joined group)")
+end)
+
+-- GROUP_EVENT_ON_MEMBER_REMOVE = 3, signature:
+-- (event, group, guid, method, kicker, reason)
+RegisterGroupEvent(3, function(event, group, guid, method, kicker, reason)
+    local player = GetPlayerByGUID(guid)
+    if not player then
+        return
+    end
+    if not llmEnabledBots[player:GetGUIDLow()] then
+        return
+    end
+    disableBot(player:GetGUIDLow())
+    print("[LlmBridgeBot] bot " .. player:GetName() .. " auto-disabled (left group)")
+end)
+
+--------------------------------------------------------------------------
+-- Ambient events (stage 4, docs/design.md section 10 stage 4 bullet 2):
+-- kill / loot / zone change. Unlike direct chat, these are NOT always
+-- worth a model call -- the gateway applies probability gating on
+-- "bot.event.ambient" before ever invoking the LLM (internal/agent), so
+-- Lua's only job here is "capture the event cheaply and forward it",
+-- exactly the "C++/Lua only fixes mechanism, gateway owns judgement"
+-- principle from docs/design.md section 5.5, just one layer up the stack.
+--------------------------------------------------------------------------
+
+local function emitAmbient(bot, kind, detail)
+    if not llmEnabledBots[bot:GetGUIDLow()] then
+        return
+    end
+    local botGuid = bot:GetGUIDLow()
+    local now = os.time()
+    if lastAmbientEmit[botGuid] and (now - lastAmbientEmit[botGuid]) < AMBIENT_EMIT_MIN_INTERVAL_SECONDS then
+        return
+    end
+    lastAmbientEmit[botGuid] = now
+    botPlayerByGuid[botGuid] = bot
+    RpcEmit("bot.event.ambient", { botGuid = botGuid, kind = kind, detail = detail or "" })
+end
+
+-- PLAYER_EVENT_ON_KILL_CREATURE = 7, signature: (event, killer, killed)
+RegisterPlayerEvent(7, function(event, killer, killed)
+    if not killer then
+        return
+    end
+    local ok, name = pcall(function() return killed:GetName() end)
+    emitAmbient(killer, "kill", ok and name or "")
+end)
+
+-- PLAYER_EVENT_ON_LOOT_ITEM = 32, signature: (event, player, item, count)
+RegisterPlayerEvent(32, function(event, player, item, count)
+    if not player then
+        return
+    end
+    local ok, entry = pcall(function() return item:GetEntry() end)
+    emitAmbient(player, "loot", ok and tostring(entry) or "")
+end)
+
+-- PLAYER_EVENT_ON_UPDATE_ZONE = 27, signature: (event, player, newZone, newArea)
+RegisterPlayerEvent(27, function(event, player, newZone, newArea)
+    if not player then
+        return
+    end
+    emitAmbient(player, "zone_change", tostring(newZone))
+end)
+
+--------------------------------------------------------------------------
+-- Trade (stage 5, docs/design.md section 6.2 gap 4 / section 10 stage 5
+-- bullet 3): PLAYER_EVENT_ON_CAN_INIT_TRADE is a SYNCHRONOUS hook -- it
+-- must return a boolean in the same tick, which rules out an LLM round
+-- trip through the gateway (that would block the world thread for however
+-- long the HTTP call to the LLM provider takes, violating the core
+-- constraint from docs/design.md section 1). This is the deliberate
+-- resolution of that gap: decide with a cheap local rule, and only use
+-- RpcEmit (fire-and-forget, not awaited) to tell the gateway what happened
+-- for observability/logging -- never to ask it what to do.
+--------------------------------------------------------------------------
+
+-- PLAYER_EVENT_ON_CAN_INIT_TRADE = 48, signature: (event, player, target)
+-- "player" is initiating a trade with "target". Simple rule: only allow
+-- if the bot and the initiator are in the same group -- strangers are
+-- refused outright. Tune this rule in Lua as needed; it intentionally
+-- never touches the network.
+RegisterPlayerEvent(48, function(event, player, target)
+    if not isPlayerbot(target) then
+        -- Not a trade targeting one of our bots; don't interfere.
+        return
+    end
+
+    local allowed = player:GetGroup() ~= nil and target:GetGroup() ~= nil
+        and player:GetGroup() == target:GetGroup()
+
+    RpcEmit("bot.event.trade_decision", {
+        botGuid = target:GetGUIDLow(),
+        otherName = player:GetName(),
+        allowed = allowed,
+    })
+
+    if not allowed then
+        return false
+    end
 end)

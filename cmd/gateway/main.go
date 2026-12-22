@@ -6,11 +6,13 @@
 //   - the MCP server (LLM agents/clients call its tools; see
 //     internal/mcpserver) --
 //
-// plus the stage-3 built-in LLM agent (internal/agent) wired directly to
-// the bridge's "bot.event.chat" notifications so the minimal closed loop
-// from docs/design.md section 10 (stage 3) works without needing an
-// external MCP client at all. The MCP server is still started and exposes
-// the same tools, for any additional/external agent to use later.
+// plus the built-in LLM agent (internal/agent) wired directly to the
+// bridge's "bot.event.chat"/"bot.event.ambient" notifications so the
+// closed loop from docs/design.md section 10 (stages 3-4) works without
+// needing an external MCP client at all. The MCP server is still started
+// and exposes the same tools, for any additional/external agent to use
+// (stage 5's bot_exec_command/bot_inspect/web_search tools are registered
+// here too, each independently gated on its own config being present).
 //
 // See docs/repos.md for how this fits with AzerothCore-portable-builds and
 // mod-llm-bridge, and deploy/deploy.md for how to run this in production.
@@ -32,6 +34,8 @@ import (
 	"github.com/BBDXF/wow-llm-ac-bot/internal/config"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/soap"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/websearch"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/worlddb"
 )
 
@@ -54,11 +58,14 @@ func main() {
 
 	llmClient := llm.NewOpenAIClient(cfg.LLM.BaseURL, cfg.LLM.APIKey(), cfg.LLM.Model)
 	ag := agent.New(llmClient, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)
+	ag.AmbientReplyProbability = cfg.Bot.AmbientReplyProbability
 
-	// This is the stage-3 closed loop: AC's RpcEmit("bot.event.chat", ...)
-	// (see lua_scripts/llm_bridge_bot.lua) arrives here as a notification,
-	// and the agent's decision (bot_say or no_action) is what closes it.
+	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/
+	// "bot.event.ambient", ...) (see lua_scripts/llm_bridge_bot.lua)
+	// arrives here as a notification, and the agent's decision (bot_say or
+	// no_action) is what closes it.
 	bridgeSrv.RegisterNotificationHandler("bot.event.chat", ag.HandleChatEvent)
+	bridgeSrv.RegisterNotificationHandler("bot.event.ambient", ag.HandleAmbientEvent)
 
 	mcpSrv := mcpserver.NewServer()
 	mcpserver.RegisterBotTools(mcpSrv, bridgeSrv)
@@ -72,6 +79,19 @@ func main() {
 		mcpserver.RegisterGlobalTools(mcpSrv, db)
 	} else {
 		log.Println("gateway: no database.dsn configured, lookup_quest/lookup_item tools are disabled")
+	}
+
+	if cfg.SOAP.Enabled {
+		soapClient := soap.NewClient(cfg.SOAP.URL, cfg.SOAP.Username, cfg.SOAP.Password())
+		mcpserver.RegisterSOAPTools(mcpSrv, soapClient)
+	} else {
+		log.Println("gateway: soap.enabled is false, bot_exec_command/bot_inspect tools are disabled")
+	}
+
+	if apiKey := cfg.WebSearch.APIKey(); apiKey != "" {
+		mcpserver.RegisterWebSearchTool(mcpSrv, websearch.NewTavilyClient(apiKey))
+	} else {
+		log.Println("gateway: no web search API key configured, web_search tool is disabled")
 	}
 
 	bridgeHTTP := &http.Server{Addr: cfg.Bridge.Listen, Handler: withPath(cfg.Bridge.Path, bridgeSrv)}

@@ -1,12 +1,16 @@
 // Package agent implements the LLM agent orchestration loop described in
-// docs/design.md section 8: it receives "bot.event.chat" notifications
-// forwarded by internal/bridge, applies the layered defenses from section
-// 8.2 (pre-filtering, forced tool choice, output validation, per-bot
-// cooldown), and -- if and only if the model chooses bot_say -- forwards
-// the sanitized text back to AC via the bridge.
+// docs/design.md section 8: it receives "bot.event.chat" and
+// "bot.event.ambient" notifications forwarded by internal/bridge, applies
+// the layered defenses from section 8.2 (pre-filtering, forced tool
+// choice, output validation, per-bot cooldown), and -- if and only if the
+// model chooses bot_say -- forwards the sanitized text back to AC via the
+// bridge.
 //
-// Stage 3 scope only: bot_say and no_action, no multi-agent routing, no
-// web_search, no classifier pre-pass (docs/design.md section 10, stage 3).
+// Stage 3: direct chat only, shared static persona, bot_say/no_action.
+// Stage 4 adds: ambient events (kill/loot/zone-change) with probability
+// gating applied BEFORE the model is ever called (the cheapest, most
+// important layer per 8.2.1), and per-bot persona templating fetched via
+// "bot.query.profile" (8.3's "static persona, filled from variables").
 package agent
 
 import (
@@ -14,6 +18,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math/rand"
 	"sync"
 	"time"
 
@@ -21,17 +26,29 @@ import (
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
 )
 
-// Bridge is the subset of *bridge.Server the agent needs to send replies.
+// Bridge is the subset of *bridge.Server the agent needs: Notify to send
+// replies, Call to fetch a bot's profile for persona templating.
 type Bridge interface {
 	Notify(method string, params any) error
+	Call(ctx context.Context, method string, params any) (json.RawMessage, error)
 }
 
 // ChatEvent mirrors the "bot.event.chat" notification payload emitted by
-// lua_scripts/llm_bridge_bot.lua's RpcEmit call.
+// lua_scripts/llm_bridge_bot.lua's RpcEmit call for direct whispers.
 type ChatEvent struct {
 	BotGuid uint32 `json:"botGuid"`
 	From    string `json:"from"`
 	Text    string `json:"text"`
+}
+
+// AmbientEvent mirrors the "bot.event.ambient" notification payload
+// (stage 4): kill/loot/zone-change, unified under one wire method with a
+// Kind discriminator rather than one method per event type (fewer wire
+// methods to ever have to hardcode validation for, per docs/design.md 5.5).
+type AmbientEvent struct {
+	BotGuid uint32 `json:"botGuid"`
+	Kind    string `json:"kind"`
+	Detail  string `json:"detail"`
 }
 
 var botSayTool = llm.Tool{
@@ -49,8 +66,15 @@ var noActionTool = llm.Tool{
 	Description: "Do not say anything. This is a normal, frequently-correct choice -- most events do not warrant a reply. Prefer this unless bot_say is clearly appropriate.",
 }
 
+// randSource lets tests substitute a deterministic source instead of
+// math/rand's global one.
+type randSource interface {
+	Float64() float64
+}
+
 // Agent wires an llm.Client to a Bridge, with per-bot cooldown enforcement
-// independent of what the model decides (docs/design.md 8.2 point 4).
+// independent of what the model decides (docs/design.md 8.2 point 4), and
+// probability gating for ambient events (8.2.1).
 type Agent struct {
 	LLM    llm.Client
 	Bridge Bridge
@@ -58,6 +82,14 @@ type Agent struct {
 	// MinCooldown is the hard floor on how often a given bot may speak,
 	// regardless of model output.
 	MinCooldown time.Duration
+
+	// AmbientReplyProbability is the chance ([0,1]) that an ambient event
+	// (kill/loot/zone-change) is even evaluated by the model at all.
+	// Direct chat events are never subject to this gate. Zero disables
+	// ambient replies entirely without needing a separate on/off flag.
+	AmbientReplyProbability float64
+
+	rand randSource
 
 	mu       sync.Mutex
 	lastSaid map[uint32]time.Time
@@ -68,9 +100,14 @@ func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
 		LLM:         client,
 		Bridge:      b,
 		MinCooldown: minCooldown,
+		rand:        globalRand{},
 		lastSaid:    map[uint32]time.Time{},
 	}
 }
+
+type globalRand struct{}
+
+func (globalRand) Float64() float64 { return rand.Float64() }
 
 // HandleChatEvent implements the bridge.NotificationHandler signature for
 // "bot.event.chat": decode, decide, (maybe) reply. Errors are logged, not
@@ -86,26 +123,59 @@ func (a *Agent) HandleChatEvent(params json.RawMessage) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	if err := a.Decide(ctx, ev); err != nil {
+	userMessage := BuildChatUserMessage(ev)
+	if err := a.decide(ctx, ev.BotGuid, userMessage); err != nil {
 		log.Printf("agent: handling chat event for bot %d failed: %v", ev.BotGuid, err)
 	}
 }
 
-// Decide runs one full decision cycle for a single chat event: build the
-// prompt, force a tool choice, validate it, and (if applicable) send the
-// reply. Exported directly (rather than only via HandleChatEvent) so tests
-// can assert on returned errors instead of only log output.
-func (a *Agent) Decide(ctx context.Context, ev ChatEvent) error {
-	// Hard rate-limit floor, independent of the model (8.2 point 4). A
-	// direct whisper is always worth evaluating, but we still refuse to
-	// let a single bot speak more often than MinCooldown allows.
-	if !a.allowedToSpeak(ev.BotGuid) {
-		log.Printf("agent: bot %d is in cooldown, skipping without calling the model", ev.BotGuid)
+// HandleAmbientEvent implements the bridge.NotificationHandler signature
+// for "bot.event.ambient" (stage 4): probability-gate first (the cheapest
+// possible filter -- no model call, no profile fetch, nothing, if the roll
+// misses), then run the same decision pipeline as direct chat.
+func (a *Agent) HandleAmbientEvent(params json.RawMessage) {
+	var ev AmbientEvent
+	if err := json.Unmarshal(params, &ev); err != nil {
+		log.Printf("agent: malformed bot.event.ambient payload, dropping: %v", err)
+		return
+	}
+
+	if a.AmbientReplyProbability <= 0 || a.rand.Float64() >= a.AmbientReplyProbability {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	userMessage := BuildAmbientUserMessage(ev)
+	if err := a.decide(ctx, ev.BotGuid, userMessage); err != nil {
+		log.Printf("agent: handling ambient event for bot %d failed: %v", ev.BotGuid, err)
+	}
+}
+
+// DecideChat runs one full decision cycle for a single chat event.
+// Exported (alongside DecideAmbient) so tests can assert on returned
+// errors instead of only log output; HandleChatEvent/HandleAmbientEvent
+// are the bridge-facing entry points used in production.
+func (a *Agent) DecideChat(ctx context.Context, ev ChatEvent) error {
+	return a.decide(ctx, ev.BotGuid, BuildChatUserMessage(ev))
+}
+
+// DecideAmbient runs one full decision cycle for an ambient event,
+// skipping the probability gate (tests that want to exercise the gate
+// itself should go through HandleAmbientEvent instead).
+func (a *Agent) DecideAmbient(ctx context.Context, ev AmbientEvent) error {
+	return a.decide(ctx, ev.BotGuid, BuildAmbientUserMessage(ev))
+}
+
+func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage string) error {
+	// Hard rate-limit floor, independent of the model (8.2 point 4).
+	if !a.allowedToSpeak(botGuid) {
+		log.Printf("agent: bot %d is in cooldown, skipping without calling the model", botGuid)
 		return nil
 	}
 
-	systemPrompt := BuildSystemPrompt()
-	userMessage := BuildUserMessage(ev)
+	systemPrompt := BuildSystemPrompt(a.fetchProfile(ctx, botGuid))
 
 	tc, err := a.LLM.ChooseTool(ctx, systemPrompt, userMessage, []llm.Tool{botSayTool, noActionTool})
 	if err != nil {
@@ -124,13 +194,13 @@ func (a *Agent) Decide(ctx context.Context, ev ChatEvent) error {
 		}
 		text := mcpserver.SanitizeOutboundText(args.Text)
 		if text == "" {
-			log.Printf("agent: bot %d bot_say text was empty after sanitization, treating as no_action", ev.BotGuid)
+			log.Printf("agent: bot %d bot_say text was empty after sanitization, treating as no_action", botGuid)
 			return nil
 		}
-		if err := a.Bridge.Notify("bot.say", map[string]any{"botGuid": ev.BotGuid, "text": text}); err != nil {
+		if err := a.Bridge.Notify("bot.say", map[string]any{"botGuid": botGuid, "text": text}); err != nil {
 			return fmt.Errorf("forwarding bot.say to AC: %w", err)
 		}
-		a.markSaid(ev.BotGuid)
+		a.markSaid(botGuid)
 		return nil
 	default:
 		// Defensive: the model chose something outside the two tools we
@@ -138,6 +208,24 @@ func (a *Agent) Decide(ctx context.Context, ev ChatEvent) error {
 		// than silently guessing what was meant.
 		return fmt.Errorf("model chose unexpected tool %q", tc.Name)
 	}
+}
+
+// fetchProfile fetches persona fields for the system prompt (8.3). A
+// failure (bot not registered yet, RPC timeout, ...) just means we fall
+// back to the generic, un-templated persona -- it must never abort the
+// whole decision.
+func (a *Agent) fetchProfile(ctx context.Context, botGuid uint32) *Profile {
+	result, err := a.Bridge.Call(ctx, "bot.query.profile", map[string]any{"botGuid": botGuid})
+	if err != nil {
+		log.Printf("agent: bot.query.profile failed for bot %d, using generic persona: %v", botGuid, err)
+		return nil
+	}
+	var p Profile
+	if err := json.Unmarshal(result, &p); err != nil {
+		log.Printf("agent: decoding bot.query.profile result for bot %d, using generic persona: %v", botGuid, err)
+		return nil
+	}
+	return &p
 }
 
 func (a *Agent) allowedToSpeak(botGuid uint32) bool {

@@ -11,11 +11,13 @@ import (
 )
 
 type Config struct {
-	Bridge   BridgeConfig   `yaml:"bridge"`
-	MCP      MCPConfig      `yaml:"mcp"`
-	LLM      LLMConfig      `yaml:"llm"`
-	Database DatabaseConfig `yaml:"database"`
-	Bot      BotConfig      `yaml:"bot"`
+	Bridge    BridgeConfig    `yaml:"bridge"`
+	MCP       MCPConfig       `yaml:"mcp"`
+	LLM       LLMConfig       `yaml:"llm"`
+	Database  DatabaseConfig  `yaml:"database"`
+	Bot       BotConfig       `yaml:"bot"`
+	SOAP      SOAPConfig      `yaml:"soap"`
+	WebSearch WebSearchConfig `yaml:"web_search"`
 }
 
 type BridgeConfig struct {
@@ -73,6 +75,48 @@ type BotConfig struct {
 	// independent of whatever the LLM/classifier decides (docs/design.md
 	// section 8.2, point 4).
 	ReplyMinCooldownSeconds int `yaml:"reply_min_cooldown_seconds"`
+
+	// AmbientReplyProbability (stage 4, docs/design.md section 8.2.1) is
+	// the chance, in [0,1], that an ambient event (kill/loot/zone-change)
+	// is evaluated by the model at all. 0 (the default) disables ambient
+	// replies entirely; direct chat is never subject to this gate.
+	AmbientReplyProbability float64 `yaml:"ambient_reply_probability"`
+}
+
+type SOAPConfig struct {
+	// Enabled must be explicitly turned on; this is a stage-5 feature and
+	// requires SOAP.Enabled=1 on the AzerothCore side too
+	// (worldserver.conf), which is off by default.
+	Enabled bool `yaml:"enabled"`
+	// URL of the worldserver's SOAP endpoint, e.g. "http://127.0.0.1:7878/".
+	URL      string `yaml:"url"`
+	Username string `yaml:"username"`
+	// PasswordEnv names the environment variable holding the SOAP
+	// account's password (never put it in the YAML file).
+	PasswordEnv string `yaml:"password_env"`
+}
+
+func (s SOAPConfig) Password() string {
+	name := s.PasswordEnv
+	if name == "" {
+		name = "WOW_LLM_SOAP_PASSWORD"
+	}
+	return os.Getenv(name)
+}
+
+type WebSearchConfig struct {
+	// APIKeyEnv names the environment variable holding the Tavily API
+	// key. web_search is disabled (not registered as an MCP tool) unless
+	// this resolves to a non-empty value.
+	APIKeyEnv string `yaml:"api_key_env"`
+}
+
+func (w WebSearchConfig) APIKey() string {
+	name := w.APIKeyEnv
+	if name == "" {
+		name = "WOW_LLM_TAVILY_API_KEY"
+	}
+	return os.Getenv(name)
 }
 
 func Default() Config {
@@ -84,7 +128,12 @@ func Default() Config {
 			Model:     "gpt-4o-mini",
 			APIKeyEnv: "WOW_LLM_API_KEY",
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 10},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 10, AmbientReplyProbability: 0},
+		SOAP: SOAPConfig{
+			Enabled:     false,
+			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",
+		},
+		WebSearch: WebSearchConfig{APIKeyEnv: "WOW_LLM_TAVILY_API_KEY"},
 	}
 }
 

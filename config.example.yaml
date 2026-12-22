@@ -34,3 +34,24 @@ bot:
   # Hard floor on how often a single bot may speak, independent of what
   # the model decides (docs/design.md section 8.2 point 4).
   reply_min_cooldown_seconds: 10
+  # Stage 4: chance ([0,1]) that an ambient event (kill/loot/zone-change)
+  # is even evaluated by the model. 0 (default) disables ambient replies
+  # entirely; direct whispers are never subject to this gate.
+  ambient_reply_probability: 0.08
+
+soap:
+  # Stage 5. Requires SOAP.Enabled=1 in AzerothCore's worldserver.conf too
+  # (off by default there as well). Leave `enabled: false` to disable
+  # bot_exec_command/bot_inspect entirely.
+  enabled: false
+  url: "http://127.0.0.1:7878/"
+  username: "soapaccount"
+  # Name of the env var holding the SOAP account's password:
+  #   export WOW_LLM_SOAP_PASSWORD=...
+  password_env: "WOW_LLM_SOAP_PASSWORD"
+
+web_search:
+  # Stage 5, Tavily (https://tavily.com) by default. Leave unset / don't
+  # export the env var to disable the web_search tool entirely.
+  #   export WOW_LLM_TAVILY_API_KEY=tvly-...
+  api_key_env: "WOW_LLM_TAVILY_API_KEY"

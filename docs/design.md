@@ -369,20 +369,67 @@ Agent 收到事件不代表它必须"说点什么"——真实需求里，多数
   见 `llm_bridge_bot.lua` 文件头注释)——这些无法在当前 CI 环境里自动化验证,
   需要在实际部署后人工确认，详见 `deploy/deploy.md`"已知限制"小节。
 
-### 阶段 4：扩大启用范围 + 补齐事件门控
+### 阶段 4：扩大启用范围 + 补齐事件门控 ✅ 代码完成,待真实游戏联调
 
-- 把 `llmEnabledBots` 的触发方式从"手动指令"换成"组队自动开启/脱离自动关闭"。
-- 补充 ambient 事件钩子（击杀/拾取/换区域）+ 概率门控 + 每 bot 冷却限流（第八节 8.2）。
-- 把测试范围从 1 个 bot 扩大到一小批（比如 5-10 个），观察并发下的稳定性和成本。
-- **完成标志**：多个 bot 同时在线、同时被不同真人召唤交互，互不干扰，日志里能看到"大部分 ambient 事件被过滤/跳过"符合预期。
+- `lua_scripts/llm_bridge_bot.lua`：`llmEnabledBots` 的触发方式从"手动指令"
+  换成了 `GROUP_EVENT_ON_MEMBER_ADD`/`GROUP_EVENT_ON_MEMBER_REMOVE` 自动开启/
+  关闭(手动 `!llm on/off` 仍保留作为单人测试时的兜底)。
+- 补充了 ambient 事件钩子：`PLAYER_EVENT_ON_KILL_CREATURE`、
+  `PLAYER_EVENT_ON_LOOT_ITEM`、`PLAYER_EVENT_ON_UPDATE_ZONE`，统一走
+  `RpcEmit("bot.event.ambient", {botGuid, kind, detail})`。
+- `internal/agent`：ambient 事件在调用模型**之前**先过概率门控
+  (`Bot.AmbientReplyProbability`，默认 0 即完全关闭,需要显式配置打开)，
+  比"调用模型后再丢弃"成本低得多，严格对应第八节 8.2.1 的分层防御顺序。
+- 新增 per-bot 人设模板化：调用 `bot.query.profile` 拿到职业/定位后动态拼进
+  system prompt(`internal/agent/prompt.go` 的 `BuildSystemPrompt`），不再是
+  所有 bot 共享完全相同的台词人格。
+- 多 bot 并发：`Agent` 内部状态（冷却计时、`lastAmbientEmit`）本来就是按
+  `botGuid` 分别维护的 map，扩大到多个 bot 不需要额外改动。
+- **完成标志(代码/自动化测试层面)**：`internal/integration` 新增
+  `TestStage4AmbientEventClosedLoop`/`TestStage4AmbientEventGatedOut`，验证
+  概率门控为 1 时正常走完整决策链路、为 0(默认)时完全不调用模型。
+  `internal/agent` 新增人设模板化 + 概率门控的单元测试。
+- **在实现这一阶段时额外发现并修复了一个真实并发 bug**：`internal/bridge`
+  的通知/请求分发原本是在读循环里同步调用处理器的——一旦某个处理器（比如
+  agent 为了拿 profile）反过来发起 `Call` 并等待回包，会把自己唯一能收到
+  这个回包的读循环线程堵死，形成死锁。修复方式是把分发改成各自开
+  goroutine（`internal/bridge/bridge.go`），并补了专门的回归测试
+  `TestNotificationHandlerCanCallBackWithoutDeadlock`。
+- **尚未验证（需要真实环境）**：真实队伍场景下的组队启用/禁用、真实击杀/
+  拾取/换区域事件的参数形状（`llm_bridge_bot.lua` 里用 `pcall` 做了防御性
+  读取，但具体字段是否如预期仍需真实部署确认）。
 
-### 阶段 5（明确推迟，等前面都稳定了再做）
+### 阶段 5（原计划"明确推迟"，现已按用户要求提前实现，代码完成待真实环境联调）
 
-- 联网搜索工具（`web_search`）接入。
-- `bot_exec_command`/`bot_inspect`（SOAP 封装）并入 MCP Server。
-- 交易场景深挖（`PLAYER_EVENT_ON_CAN_INIT_TRADE` 之后的具体物品级交互）。
-- multi-agent 角色化编排（不同人设/职责拆成不同 agent 实例）。
-- ASR/TTS、外置语音聊天软件。
+- **联网搜索**：`internal/websearch`（Tavily 客户端，可替换实现）+ MCP
+  `web_search` 工具（`internal/mcpserver/tools_stage5.go`）。只有配置了
+  `WOW_LLM_TAVILY_API_KEY` 才会注册这个工具；未配置时优雅跳过，不报错。
+- **SOAP 封装**：`internal/soap`（参考 azerothcore/azerothMCP 思路的最小
+  SOAP 客户端）+ MCP `bot_exec_command`/`bot_inspect` 工具。只有
+  `soap.enabled: true` 才会注册。这两个工具用 bot **名字**而非 GUID 识别
+  （因为 `.playerbots exec/inspect` 命令语法本身就是按名字），这是刻意的、
+  有文档说明的差异，不是疏漏。
+- **交易场景**：`PLAYER_EVENT_ON_CAN_INIT_TRADE` 是**同步**钩子，必须在当前
+  tick 内返回布尔值，这与"异步 RPC 往返 gateway/LLM"天然冲突（会违反第一节
+  "不能同步阻塞 world 线程"的核心约束）。这正是第六节 gap 4 所说"尚未深入
+  调研"的点，现在的结论是：**交易允许/拒绝这一级决策完全留在 Lua 本地规则
+  完成**（当前实现：仅同队允许），不经过 LLM/gateway；只用一条 fire-and-forget
+  的 `RpcEmit("bot.event.trade_decision", ...)` 做纯观测性上报，不等待也不依赖
+  其结果。交易窗口内的具体物品选择仍然推迟，不在当前范围。
+- **multi-agent 角色化编排**：按原方案第六节 6.3 的结论，这本来就"无 gap"——
+  所有消息按 `botGuid` 路由，当前实现的 per-bot 人设模板化（阶段 4）已经让
+  不同 bot 表现出不同性格，不需要为此拆分出多个独立 agent 实例。如果以后
+  需要"不同角色用不同底层模型"这种更强隔离，当前没有现成配置项，需要时在
+  `internal/config`/`internal/agent` 里加一个按角色选模型的映射即可，架构
+  上不受限制。
+- **ASR/TTS**：维持原计划的"明确排除"——这完全是外置语音软件的事，不经过
+  这套设计，没有新增任何代码。
+- **完成标志(代码/自动化测试层面)**：`internal/soap`、`internal/websearch`
+  各自的单元测试（用 `httptest` 模拟 SOAP/Tavily 响应），以及
+  `internal/mcpserver` 对应工具的注册/调用/错误路径测试。
+- **尚未验证（需要真实环境）**：SOAP envelope 的具体 XML 形状是否与真实
+  worldserver 完全一致；真实 Tavily API 响应结构；真实交易发起时
+  `PLAYER_EVENT_ON_CAN_INIT_TRADE` 的参数行为。
 
 ### 验收与迭代方式
 

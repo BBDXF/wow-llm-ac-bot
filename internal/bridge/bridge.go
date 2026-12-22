@@ -124,9 +124,15 @@ func (s *Server) readLoop(conn *Conn) {
 
 		switch msg.Kind() {
 		case jsonrpc.KindNotification:
-			s.dispatchNotification(msg)
+			// Dispatched in its own goroutine: a notification handler
+			// (e.g. internal/agent) may itself call Bridge.Call to fetch
+			// more data (e.g. bot.query.profile) and block waiting for the
+			// reply -- but that reply can only ever be delivered by this
+			// same read loop reading the next message. Handling it inline
+			// would deadlock the handler against its own dependency.
+			go s.dispatchNotification(msg)
 		case jsonrpc.KindRequest:
-			s.dispatchRequest(conn, msg)
+			go s.dispatchRequest(conn, msg)
 		case jsonrpc.KindResponse:
 			conn.dispatchResponse(msg)
 		default:

@@ -19,7 +19,7 @@ gateway(WebSocket/JSON-RPC 桥接服务端)+ MCP Server + LLM Agent。
 ## 完整设计文档
 
 [`docs/design.md`](docs/design.md) 是全部调研结论、架构决策和分阶段执行计划
-(十节,含已完成的阶段 0-3 和待推进的阶段 4-5)。
+(十节,含已完成的阶段 0-5)。
 
 ## 目录结构
 
@@ -35,9 +35,10 @@ deploy/          部署脚本与文档
 
 ## 当前状态
 
-阶段 0-2(AC 侧基座 + 机制层验证)已在 AC 侧仓库完成；本仓库承载的阶段 3
-(MCP Server + 单一 LLM Agent)代码已完成并通过自动化闭环测试,细节见
-`docs/design.md` 第十节。真实 LLM/真实游戏客户端联调是部署后的下一步。
+阶段 0-2(AC 侧基座 + 机制层验证)已在 AC 侧仓库完成；本仓库承载的阶段 3-5
+(MCP Server + LLM Agent + 扩大范围/事件门控 + 联网搜索/SOAP/交易)代码已
+全部完成并通过自动化闭环测试,细节见 `docs/design.md` 第十节。真实 LLM/
+真实游戏客户端联调是部署后的下一步，见 `deploy/deploy.md`"已知限制"小节。
 
 ## 目录结构
 
@@ -48,9 +49,11 @@ cmd/gateway/         Go 可执行入口,wire 所有组件
 internal/jsonrpc/    JSON-RPC 2.0 编解码(与 mod-llm-bridge 的线缆格式一致)
 internal/bridge/     WebSocket + JSON-RPC 服务端(mod-llm-bridge 连接到这里)
 internal/llm/        LLM 客户端(OpenAI 兼容 Chat Completions,强制 tool_choice)
-internal/agent/      LLM Agent 编排(门控、prompt、工具调用循环)
-internal/mcpserver/  MCP Server:bot_say / lookup_quest / ... 工具实现 + 输出校验
+internal/agent/      LLM Agent 编排(门控、人设模板化、prompt、工具调用循环)
+internal/mcpserver/  MCP Server:bot_say / lookup_quest / bot_exec_command / web_search 等工具 + 输出校验
 internal/worlddb/    acore_world 只读查询(lookup_quest/lookup_item)
+internal/soap/       AzerothCore SOAP 客户端(bot_exec_command/bot_inspect,阶段5)
+internal/websearch/  联网搜索客户端(Tavily,可替换,阶段5)
 internal/config/     YAML 配置加载 + 环境变量覆盖(密钥不落盘)
 internal/integration/ 端到端闭环测试(假 LLM + 真 WebSocket,验证完整协议栈)
 deploy/              部署脚本与文档

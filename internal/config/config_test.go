@@ -55,3 +55,26 @@ func TestDatabaseDSNEnvOverride(t *testing.T) {
 		t.Fatalf("expected env override, got %q", d.ResolvedDSN())
 	}
 }
+
+func TestSOAPPasswordFromEnv(t *testing.T) {
+	t.Setenv("WOW_LLM_SOAP_PASSWORD", "soap-secret")
+	cfg := Default()
+	if cfg.SOAP.Password() != "soap-secret" {
+		t.Fatalf("expected password from env, got %q", cfg.SOAP.Password())
+	}
+}
+
+func TestWebSearchAPIKeyFromEnv(t *testing.T) {
+	t.Setenv("WOW_LLM_TAVILY_API_KEY", "tavily-key")
+	cfg := Default()
+	if cfg.WebSearch.APIKey() != "tavily-key" {
+		t.Fatalf("expected api key from env, got %q", cfg.WebSearch.APIKey())
+	}
+}
+
+func TestDefaultAmbientProbabilityIsZero(t *testing.T) {
+	cfg := Default()
+	if cfg.Bot.AmbientReplyProbability != 0 {
+		t.Fatalf("expected ambient replies disabled by default, got %v", cfg.Bot.AmbientReplyProbability)
+	}
+}

@@ -169,3 +169,50 @@ func TestNotifyWithoutConnectionFails(t *testing.T) {
 		t.Fatalf("expected ErrNotConnected, got %v", err)
 	}
 }
+
+// TestNotificationHandlerCanCallBackWithoutDeadlock is a regression test:
+// a notification handler that itself calls Server.Call and blocks on the
+// reply must not deadlock the read loop that would deliver that reply
+// (see the "go" in Server.readLoop's dispatch -- this test fails in ~10s
+// instead of completing in milliseconds if that goroutine is removed).
+func TestNotificationHandlerCanCallBackWithoutDeadlock(t *testing.T) {
+	s := NewServer()
+
+	done := make(chan struct{})
+	s.RegisterNotificationHandler("needs.callback", func(params json.RawMessage) {
+		defer close(done)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if _, err := s.Call(ctx, "ping.me", map[string]any{}); err != nil {
+			t.Errorf("Call from within notification handler failed: %v", err)
+		}
+	})
+
+	httpSrv := httptest.NewServer(s)
+	defer httpSrv.Close()
+
+	client := newTestClient(t, httpSrv)
+
+	// Act as AC: whatever request we receive, reply immediately.
+	go func() {
+		_, data, err := client.ReadMessage()
+		if err != nil {
+			return
+		}
+		var m map[string]any
+		_ = json.Unmarshal(data, &m)
+		reply, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": map[string]any{}})
+		_ = client.WriteMessage(websocket.TextMessage, reply)
+	}()
+
+	notif := []byte(`{"jsonrpc":"2.0","method":"needs.callback","params":{}}`)
+	if err := client.WriteMessage(websocket.TextMessage, notif); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("deadlocked: notification handler's Call() never completed")
+	}
+}

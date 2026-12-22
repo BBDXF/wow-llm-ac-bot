@@ -91,14 +91,33 @@ journalctl -u wow-llm-gateway -f
 
 3. `.reload ale`(或重启 worldserver)使其生效。
 
-4. 验收:游戏内给一个 bot 发悄悄话 `!llm on`,bot 会回一句系统提示;之后再
-   悄悄话跟它说点什么,如果 gateway/LLM 配置正确,bot 应该会用 LLM 生成的
-   文本回复(或者判断不需要回应而保持沉默——这是 docs/design.md 第八节设计
-   的正常行为,不是故障)。悄悄话发 `!llm off` 关闭。
+4. 验收(阶段 3,手动悄悄话):游戏内给一个 bot 发悄悄话 `!llm on`,bot 会回
+   一句系统提示;之后再悄悄话跟它说点什么,如果 gateway/LLM 配置正确,bot
+   应该会用 LLM 生成的文本回复(或者判断不需要回应而保持沉默——这是
+   docs/design.md 第八节设计的正常行为,不是故障)。悄悄话发 `!llm off` 关闭。
 
-## 已知限制(阶段 3 范围)
+5. 验收(阶段 4,组队自动启用):把一个 bot 拉进自己的队伍,它应自动获得
+   LLM 交互能力(无需 `!llm on`);退出队伍后自动关闭。击杀/拾取/换区域后,
+   偶尔(按 `ambient_reply_probability` 配置的概率)会看到 bot 主动说一句话。
 
-- 只在"被直接悄悄话"时触发,没有 ambient 事件(击杀/拾取等),见阶段 4。
-- 所有 bot 共享同一套静态 prompt,没有按人设定制,见阶段 4。
-- 启用/禁用是手动指令,不是"组队自动开启",见阶段 4。
-- 没有联网搜索、交易场景处理、multi-agent 角色化,见阶段 5(明确推迟)。
+6. 验收(阶段 5,可选功能,需对应配置项打开才会注册对应工具):
+   - `soap.enabled: true` 时,MCP 工具列表应出现 `bot_exec_command`/`bot_inspect`
+     (需要 AC 侧 `SOAP.Enabled = 1` 且账号有 GM 权限)。
+   - 配置了 `WOW_LLM_TAVILY_API_KEY` 时,MCP 工具列表应出现 `web_search`。
+   - 真人尝试对一个"非队友"的 LLM bot 发起交易,应被自动拒绝(本地规则,
+     不经过 LLM,见 `lua_scripts/llm_bridge_bot.lua` 的 "Trade" 小节)。
+
+## 已知限制
+
+- SOAP 的 XML envelope/namespace(`internal/soap`)是按 AzerothCore/TrinityCore/
+  MaNGOS 一脉相承的约定实现的,未对照真实 worldserver 验证过,首次使用请
+  留意 `bot_exec_command`/`bot_inspect` 的报错信息,必要时调整 envelope。
+- 交易场景只做了"是否允许发起交易"这一级的本地规则决策(同队允许、否则拒绝),
+  不经过 LLM(同步钩子,见 docs/design.md 第六节 gap 4 的说明);交易窗口内
+  具体物品选择的深度交互仍是明确推迟项,不在当前范围。
+- ASR/TTS、外置语音聊天软件:完全在这套设计范围之外,见 docs/design.md
+  第十节阶段 5。
+- multi-agent 角色化编排:架构上已经支持(所有消息都带 `botGuid` 路由,
+  persona 通过 `bot_query_profile` 动态生成),不需要额外代码;如果你想要
+  "不同角色用不同底层模型"这种更强的隔离,目前还没有现成配置项,需要时
+  可以在 `internal/config`/`internal/agent` 里加一个按角色选模型的映射。
