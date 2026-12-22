@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wow-llm-ac-bot · 控制台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1119'/%3E%3Cpath d='M6 9l4 14 6-9 6 9 4-14' stroke='%23e8b34b' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="7" fill="var(--accent-soft)" stroke="var(--accent-border)"/>
+      <path d="M6 9l4 14 6-9 6 9 4-14" stroke="var(--accent)" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div class="brand-text">
+      <h1>wow-llm-ac-bot</h1>
+      <span class="brand-sub">运行控制台</span>
+    </div>
+  </div>
+  <div class="statusbar" id="statusbar">
+    <span class="chip"><span class="dot"></span>加载中…</span>
+  </div>
+</header>
+
+<div class="alerts" id="alerts" hidden></div>
+
+<nav class="tabs" id="tabs" aria-label="视图">
+  <button class="tab is-active" data-view="conversations" type="button">对话</button>
+  <button class="tab" data-view="decisions" type="button">决策记录</button>
+  <button class="tab" data-view="logs" type="button">Gateway 日志</button>
+  <button class="tab" data-view="bots" type="button">在线 Bot<span class="tab-badge" id="botsBadge" hidden></span></button>
+  <button class="tab" data-view="settings" type="button">设置</button>
+</nav>
+
+<main class="main">
+
+  <!-- ═══════════ 对话 ═══════════ -->
+  <section class="view is-active" id="view-conversations">
+    <div class="toolbar">
+      <input type="search" id="convSearch" class="input input-search" placeholder="搜索消息、名字、prompt…" autocomplete="off">
+      <select id="convBot" class="input" aria-label="按 bot 过滤">
+        <option value="">全部 bot</option>
+      </select>
+      <select id="convChannel" class="input" aria-label="按渠道过滤">
+        <option value="">全部渠道</option>
+        <option value="whisper">悄悄话</option>
+        <option value="party">队伍</option>
+        <option value="ambient">环境</option>
+      </select>
+      <div class="kindtoggles" id="kindToggles" role="group" aria-label="按类型过滤">
+        <button class="ktoggle is-on" data-group="human" type="button">玩家消息</button>
+        <button class="ktoggle is-on" data-group="reply" type="button">Bot 回复</button>
+        <button class="ktoggle is-on" data-group="silent" type="button">沉默</button>
+        <button class="ktoggle is-on" data-group="error" type="button">错误</button>
+        <button class="ktoggle is-on" data-group="system" type="button">系统</button>
+      </div>
+    </div>
+    <div class="scroll" id="convScroll">
+      <div class="timeline" id="convList"></div>
+      <div class="empty" id="convEmpty" hidden>
+        <p class="empty-title">还没有事件</p>
+        <p>确认 AC 已连接，并在游戏里给 bot 发悄悄话，或在队伍里说话。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 决策记录 ═══════════ -->
+  <section class="view" id="view-decisions">
+    <div class="toolbar">
+      <input type="search" id="decSearch" class="input input-search" placeholder="搜索 prompt、工具、bot…" autocomplete="off">
+      <span class="toolbar-count" id="decCount"></span>
+    </div>
+    <div class="scroll" id="decScroll">
+      <div id="decList"></div>
+      <div class="empty" id="decEmpty" hidden>
+        <p class="empty-title">还没有决策记录</p>
+        <p>每次模型调用（决定回复、沉默或失败）都会在这里留下一条 trace，包含完整的 system prompt 和 user message。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ Gateway 日志 ═══════════ -->
+  <section class="view" id="view-logs">
+    <div class="toolbar">
+      <input type="search" id="logSearch" class="input input-search" placeholder="过滤日志…" autocomplete="off">
+      <button class="btn" id="logPause" type="button">暂停滚动</button>
+      <button class="btn btn-ghost" id="logClear" type="button">清空视图</button>
+      <span class="toolbar-count" id="logCount"></span>
+    </div>
+    <div class="scroll logscroll" id="logScroll">
+      <div class="loglist" id="logList"></div>
+      <div class="empty" id="logEmpty" hidden>
+        <p class="empty-title">暂无日志</p>
+        <p>gateway 运行日志会实时出现在这里。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 在线 Bot ═══════════ -->
+  <section class="view" id="view-bots">
+    <div class="toolbar">
+      <span class="toolbar-count" id="botsCount"></span>
+      <button class="btn btn-ghost" id="botsRefresh" type="button">刷新</button>
+    </div>
+    <div class="scroll">
+      <div class="botgrid" id="botsGrid"></div>
+      <div class="empty" id="botsEmpty" hidden></div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 设置 ═══════════ -->
+  <section class="view" id="view-settings">
+    <div class="scroll">
+      <form class="settings" id="cfgForm" autocomplete="off">
+        <div class="alert" id="cfgAlert" hidden></div>
+
+        <div class="field">
+          <label for="cfgCooldown">reply_min_cooldown_seconds</label>
+          <input class="input" type="number" min="0" step="1" id="cfgCooldown" name="replyMinCooldownSeconds">
+          <p class="hint">同一个 bot 两次回复之间的最小冷却时间（秒），0 表示不限制。</p>
+        </div>
+
+        <div class="field">
+          <label for="cfgAmbient">ambient_reply_probability</label>
+          <input class="input" type="number" min="0" max="1" step="0.01" id="cfgAmbient" name="ambientReplyProbability">
+          <p class="hint">环境事件（击杀、拾取、切等级地图等）触发 bot 插话的概率，0–1 之间。</p>
+        </div>
+
+        <div class="field">
+          <label for="cfgModel">llm model</label>
+          <input class="input input-mono" type="text" id="cfgModel" name="llmModel" placeholder="例如 claude-sonnet-4.5">
+          <p class="hint">使用的 LLM 模型名，需与 llm.base_url 对应的服务商匹配。</p>
+        </div>
+
+        <div class="field">
+          <label for="cfgPrompt">额外提示词</label>
+          <textarea class="input input-mono" id="cfgPrompt" name="promptExtra" rows="8" placeholder="追加到每个 bot 的 system prompt…"></textarea>
+          <p class="hint">追加到每个 bot 的 system prompt 末尾；单个角色单独的提示词请在 config.yaml 的 prompt.bots 里写。</p>
+        </div>
+
+        <div class="settings-actions">
+          <button class="btn btn-primary" type="submit" id="cfgSave">保存</button>
+          <span class="hint">保存到 config.yaml，重启 gateway 后生效。</span>
+        </div>
+      </form>
+    </div>
+  </section>
+
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

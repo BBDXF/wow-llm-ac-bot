@@ -6,20 +6,28 @@
 //
 // Protected by HTTP Basic Auth; cmd/gateway generates a one-off password
 // when none is configured, so it is never unauthenticated.
+//
+// The page itself (static/index.html + app.css + app.js) is embedded with
+// go:embed and served from "/static/" -- vanilla JS, no CDN and no build
+// step, so it also works on offline LAN servers.
 package webui
 
 import (
 	"context"
 	"crypto/subtle"
+	"embed"
 	"encoding/json"
 	"fmt"
-	"html/template"
+	"io/fs"
 	"net/http"
 	"time"
 
 	"github.com/BBDXF/wow-llm-ac-bot/internal/config"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
 )
+
+//go:embed static
+var staticFS embed.FS
 
 // Bridge is the subset of *bridge.Server the dashboard needs to list
 // currently-active bots (same "bot.list_active" RPC that the
@@ -37,6 +45,10 @@ type Server struct {
 	password string
 	mux      *http.ServeMux
 
+	// indexHTML is static/index.html read once at construction (it is part
+	// of the binary via go:embed and never changes at runtime).
+	indexHTML []byte
+
 	// lines (gateway log capture) and status are optional extras wired by
 	// cmd/gateway; the endpoints degrade to empty answers when unset.
 	lines  *eventlog.Lines
@@ -53,9 +65,28 @@ func (s *Server) SetStatus(f func() map[string]any) { s.status = f }
 // non-empty -- callers (cmd/gateway) are expected to refuse to start the
 // webui at all rather than call New with blank credentials.
 func New(store *config.Store, log *eventlog.Log, b Bridge, username, password string) *Server {
-	s := &Server{store: store, eventLog: log, bridge: b, username: username, password: password}
+	indexHTML, err := fs.ReadFile(staticFS, "static/index.html")
+	if err != nil {
+		// Unreachable unless static/index.html is removed from the repo --
+		// go:embed would fail to build.
+		panic("webui: reading embedded index.html: " + err.Error())
+	}
+	s := &Server{
+		store:     store,
+		eventLog:  log,
+		bridge:    b,
+		username:  username,
+		password:  password,
+		indexHTML: indexHTML,
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handleIndex)
+	// Static assets (app.css / app.js) straight off the embedded FS.
+	staticSub, err := fs.Sub(staticFS, "static")
+	if err != nil {
+		panic("webui: sub embedding static/: " + err.Error())
+	}
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServerFS(staticSub)))
 	mux.HandleFunc("/api/events", s.handleEvents)
 	mux.HandleFunc("/api/bots", s.handleBots)
 	mux.HandleFunc("/api/config", s.handleConfig)
@@ -76,96 +107,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mux.ServeHTTP(w, r)
 }
 
-var indexTemplate = template.Must(template.New("index").Parse(`<!doctype html>
-<html lang="zh"><head><meta charset="utf-8"><title>wow-llm-ac-bot dashboard</title>
-<style>
-body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#222}
-table{border-collapse:collapse;width:100%;font-size:.9rem}
-td,th{border-bottom:1px solid #ddd;padding:.3rem .5rem;text-align:left}
-.kind-chat_in,.kind-ambient_in{color:#555}
-.kind-bot_say{color:#0a7d26;font-weight:600}
-.kind-no_action{color:#999}
-.kind-trade_decision{color:#a85b00}
-form{display:grid;gap:.5rem;max-width:420px;margin:1rem 0}
-label{font-size:.85rem;color:#444}
-input{padding:.3rem}
-button{padding:.4rem 1rem;width:fit-content}
-#status{font-size:.85rem}
-</style></head>
-<body>
-<h1>wow-llm-ac-bot</h1>
-
-<h2>在线 LLM bot</h2>
-<ul id="bots"><li>加载中…</li></ul>
-
-<h2>设置（保存后需重启 gateway 才生效）</h2>
-<form id="hotform">
-  <label>reply_min_cooldown_seconds
-    <input type="number" min="0" name="replyMinCooldownSeconds"></label>
-  <label>ambient_reply_probability (0-1)
-    <input type="number" min="0" max="1" step="0.01" name="ambientReplyProbability"></label>
-  <label>llm model
-    <input type="text" name="llmModel"></label>
-  <label>额外提示词 (追加到每个 bot 的 system prompt;每个角色单独的提示词请在 config.yaml 的 prompt.bots 里写)
-    <textarea name="promptExtra" rows="6" style="width:100%"></textarea></label>
-  <button type="submit">保存</button>
-  <span id="status"></span>
-</form>
-
-<h2>最近事件</h2>
-<table><thead><tr><th>时间</th><th>类型</th><th>bot</th><th>来源</th><th>内容</th></tr></thead>
-<tbody id="events"></tbody></table>
-
-<script>
-async function refresh() {
-  const [events, bots] = await Promise.all([
-    fetch('/api/events?n=100').then(r => r.json()),
-    fetch('/api/bots').then(r => r.json()),
-  ]);
-  const tbody = document.getElementById('events');
-  tbody.innerHTML = events.slice().reverse().map(e =>
-    '<tr class="kind-' + e.kind + '"><td>' + new Date(e.time).toLocaleTimeString() +
-    '</td><td>' + e.kind + '</td><td>' + (e.botGuid||'') + '</td><td>' + (e.from||'') +
-    '</td><td>' + (e.text||'') + '</td></tr>').join('');
-  const botsEl = document.getElementById('bots');
-  const list = Array.isArray(bots) ? bots : (bots && bots.bots) || [];
-  botsEl.innerHTML = list.length ? list.map(b => '<li>' + JSON.stringify(b) + '</li>').join('') : '<li>(无)</li>';
-}
-refresh();
-setInterval(refresh, 4000);
-
-async function loadConfig() {
-  const cfg = await fetch('/api/config').then(r => r.json());
-  const f = document.getElementById('hotform');
-  f.replyMinCooldownSeconds.value = cfg.replyMinCooldownSeconds;
-  f.ambientReplyProbability.value = cfg.ambientReplyProbability;
-  f.llmModel.value = cfg.llmModel;
-  f.promptExtra.value = cfg.promptExtra || '';
-}
-loadConfig();
-
-document.getElementById('hotform').addEventListener('submit', async (ev) => {
-  ev.preventDefault();
-  const f = ev.target;
-  const body = {
-    replyMinCooldownSeconds: Number(f.replyMinCooldownSeconds.value),
-    ambientReplyProbability: Number(f.ambientReplyProbability.value),
-    llmModel: f.llmModel.value,
-    promptExtra: f.promptExtra.value,
-  };
-  const res = await fetch('/api/config', {method: 'POST', body: JSON.stringify(body)});
-  document.getElementById('status').textContent = res.ok ? '已写入 config.yaml。请重启 gateway(例如 systemctl restart wow-llm-gateway / docker restart <容器名>)使其生效' : '保存失败: ' + await res.text();
-});
-</script>
-</body></html>`))
-
+// handleIndex serves the embedded dashboard. Only "/" is handled; every
+// other unknown path (that didn't match a more specific route) 404s.
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != "/" {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = indexTemplate.Execute(w, nil)
+	_, _ = w.Write(s.indexHTML)
 }
 
 // queryUint/queryInt read optional numeric query parameters.

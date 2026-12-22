@@ -65,6 +65,34 @@ func TestIndexServedWithAuth(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), "wow-llm-ac-bot") {
 		t.Fatalf("expected dashboard title in body")
 	}
+	if !strings.Contains(rec.Body.String(), "/static/app.js") {
+		t.Fatalf("expected dashboard to reference the embedded JS bundle")
+	}
+}
+
+func TestStaticAssetsServed(t *testing.T) {
+	s := newTestServer()
+	for _, path := range []string{"/static/app.css", "/static/app.js"} {
+		rec := doReq(t, s, http.MethodGet, path, "", "admin", "secret")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: expected 200, got %d", path, rec.Code)
+		}
+		if rec.Body.Len() == 0 {
+			t.Fatalf("%s: expected non-empty body", path)
+		}
+	}
+}
+
+func TestUnknownPath404s(t *testing.T) {
+	s := newTestServer()
+	rec := doReq(t, s, http.MethodGet, "/nope", "", "admin", "secret")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown path, got %d", rec.Code)
+	}
+	rec = doReq(t, s, http.MethodGet, "/static/nope.css", "", "admin", "secret")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown static path, got %d", rec.Code)
+	}
 }
 
 func TestEventsEndpoint(t *testing.T) {
