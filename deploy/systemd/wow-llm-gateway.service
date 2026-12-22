@@ -1,0 +1,18 @@
+[Unit]
+Description=Wow_LLM_AC_BOT gateway (MCP server + LLM agent)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/wow-llm-gateway --config /etc/wow-llm-gateway/config.yaml
+Restart=on-failure
+RestartSec=5
+User=wow-llm-gateway
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/wow-llm-gateway
+
+[Install]
+WantedBy=multi-user.target
