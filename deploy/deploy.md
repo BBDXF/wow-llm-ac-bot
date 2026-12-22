@@ -49,6 +49,33 @@ gateway: bridge listening on :8787/ale-bridge, mcp listening on :8788/mcp
 不带 `--config` 直接运行也可以,会使用内置默认值(等价于
 `config.example.yaml` 去掉 database.dsn 和真实 api key)。
 
+## 一键镜像(AzerothCore + gateway,推荐给想直接玩的人)
+
+```bash
+export WOW_LLM_API_KEY=sk-...
+export WOW_LLM_BASE_URL=https://api.openai.com/v1   # 任何 OpenAI 兼容端点
+export WOW_LLM_MODEL=gpt-4o-mini
+export REALM_ADDRESS=192.168.1.10                    # 游戏客户端连接用的 IP
+docker compose up -d        # 使用仓库根目录的 docker-compose.yml
+```
+
+- 镜像 `ghcr.io/bbdxf/wow-llm-ac-bot`:基于我们自己的 AC 镜像
+  (`ghcr.io/bbdxf/azerothcore-portable`,由 AzerothCore-portable-builds 仓库构建发布),
+  叠加 gateway、`llm_bridge_bot.lua`、已启用 `LlmBridge` 的配置和统一入口。一个容器里同时跑
+  MySQL、authserver、worldserver 和 gateway。
+- Web 界面 `http://<主机>:8789`,默认账号 `admin`、密码 `wowllm`(启动日志会打印;用
+  `WOW_LLM_WEBUI_PASSWORD` 覆盖)。在界面里改配置后 `docker compose restart`。
+- 持久化:`config` 卷放 `config.yaml`,`database` 卷放游戏数据库——**必须用命名卷**,Docker 才会用镜像里
+  已初始化好的数据库给空卷做初始化。
+- 不要发布 3308 端口(容器内 MySQL 的 root 没有密码)。
+- 停止较慢:关服要让约 100 个随机 bot 下线并落库,compose 里 `stop_grace_period: 150s`;手动
+  `docker stop` 请加 `-t 150`。CI 实测(启动 20 秒就停)优雅关服成功,退出码 0,但耗时 134 秒。
+- 离线导入:`docker pull ghcr.io/bbdxf/wow-llm-ac-bot:latest && docker save ... | gzip > stack.tar.gz`,
+  目标机 `docker load < stack.tar.gz`(镜像体积较大,含游戏地图数据)。
+- 已在 CI 验证:镜像能启动、worldserver 完成初始化、AC 的 mod-llm-bridge 连上 gateway、Lua 脚本
+  无加载错误、Web 界面默认凭据可登录且未带凭据返回 401。**未验证:** 真实游戏客户端连接、真实 LLM、
+  数据库卷重启后保留数据。
+
 ## Docker(仅 gateway,不含 AzerothCore 本身)
 
 ```bash

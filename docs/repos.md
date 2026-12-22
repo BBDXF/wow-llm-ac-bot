@@ -74,7 +74,7 @@ Wow_LLM_AC_BOT 项目分散在三个 GitHub 仓库里，职责严格分层、按
 - **mod-llm-bridge**:(当前)没有独立 CI,依赖 AzerothCore-portable-builds 的 workflow 拉取它并编译测试;后续如需要可以加轻量 lint/格式检查。
 - **wow-llm-ac-bot**(本仓库):独立、快速的 Go CI(`go build`/`go vet`/`go test`),秒级到分钟级,不依赖、不触发 AC 编译。这是业务面能够高频迭代的关键保障。
 
-## 最终交付形态(目标,尚未实现)
+## 最终交付形态(已实现,见 `docker/Dockerfile.allinone`)
 
 本仓库的最终产物是**一键启动镜像**:以我们自己维护的 AzerothCore 镜像
 (由 `AzerothCore-portable-builds` 仓库发布,内含 worldserver/authserver、
@@ -88,7 +88,7 @@ FROM ${AC_IMAGE}
   + COPY config 模板 + 启动入口(同时拉起 MySQL/authserver/worldserver/gateway)
 ```
 
-依赖顺序:先由 `AzerothCore-portable-builds` 发布带版本号的镜像(目前它只产出
+(原计划,现已按此实现;CI 见 `.github/workflows/allinone.yml`)依赖顺序:先由 `AzerothCore-portable-builds` 发布带版本号的镜像(目前它只产出
 30 天过期的 CI artifact),本仓库再引用该镜像 tag 构建最终镜像并离线导出
 (`docker save`)。当前已有的 `Dockerfile` 只打包 gateway,是这个形态的前置步骤;
 最终镜像的 Dockerfile/入口脚本待基础镜像发布后再写,避免对不存在的镜像做猜测。

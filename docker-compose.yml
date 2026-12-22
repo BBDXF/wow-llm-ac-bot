@@ -1,0 +1,29 @@
+# One-click stack: AzerothCore + playerbots + mod-llm-bridge + gateway.
+#   export WOW_LLM_API_KEY=sk-...
+#   export REALM_ADDRESS=192.168.1.10     # the IP your WoW client connects to
+#   docker compose up -d
+# Web dashboard: http://<host>:8789  (admin / wowllm unless overridden)
+services:
+  wow:
+    image: ghcr.io/bbdxf/wow-llm-ac-bot:latest
+    restart: unless-stopped
+    ports:
+      - "3724:3724"   # auth server (WoW client realmlist)
+      - "8085:8085"   # world server
+      - "8789:8789"   # web dashboard
+      # - "8788:8788" # MCP endpoint, only if external MCP clients need it
+    environment:
+      WOW_LLM_API_KEY: ${WOW_LLM_API_KEY:?set WOW_LLM_API_KEY}
+      WOW_LLM_BASE_URL: ${WOW_LLM_BASE_URL:-https://api.openai.com/v1}
+      WOW_LLM_MODEL: ${WOW_LLM_MODEL:-gpt-4o-mini}
+      WOW_LLM_WEBUI_PASSWORD: ${WOW_LLM_WEBUI_PASSWORD:-wowllm}
+      REALM_ADDRESS: ${REALM_ADDRESS:-127.0.0.1}
+    volumes:
+      - config:/config
+      - database:/opt/acore/database
+    # Shutdown logs out ~100 random bots and flushes the DB; give it time.
+    stop_grace_period: 150s
+
+volumes:
+  config:
+  database:
