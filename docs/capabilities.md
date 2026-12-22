@@ -80,6 +80,8 @@ title: "当前支持的功能清单"
 | `RpcEmit`/`RpcCall`/`RpcRegisterHandler`/`RpcRegisterNotification` 四原语 | ✅ |
 | gateway 侧同名的 `Notify`/`Call`/`RegisterNotificationHandler`/`RegisterRequestHandler` | ✅ |
 | 通知/请求处理器异步分发(避免 handler 内部回调造成死锁) | ✅ |
+| 统一启动脚本 `scripts/start.sh`(检查配置/密钥、按需编译、启动) | ✅ |
+| Web 仪表盘(只读事件流 + 在线 bot 列表 + 热加载 cooldown/概率/model) | ✅,默认 `webui.enabled: false` |
 
 ## 六、明确不支持(超出当前范围,不是遗漏)
 
@@ -90,6 +92,8 @@ title: "当前支持的功能清单"
   角色分配不同底层模型")
 - ❌ 真人喊话/公会频道/团队频道触发 bot 反应(只认悄悄话)
 - ❌ 除 kill/loot/zone_change 外的其他 ambient 事件(升级、死亡、复活、装备变更等)
+- ❌ 打包好的 Docker 镜像/一键离线部署包(目前只有源码 + `scripts/start.sh`;
+  见仓库 issue/讨论里关于 Docker 打包范围的说明)
 
 ## 七、如何验证某个功能在你的服务器上到底能不能用
 

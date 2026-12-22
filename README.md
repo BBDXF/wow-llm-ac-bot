@@ -60,8 +60,11 @@ internal/mcpserver/  MCP Server:bot_say / lookup_quest / bot_exec_command / web_
 internal/worlddb/    acore_world 只读查询(lookup_quest/lookup_item)
 internal/soap/       AzerothCore SOAP 客户端(bot_exec_command/bot_inspect,阶段5)
 internal/websearch/  联网搜索客户端(Tavily,可替换,阶段5)
-internal/config/     YAML 配置加载 + 环境变量覆盖(密钥不落盘)
+internal/eventlog/   内存环形缓冲区,记录最近的聊天/ambient事件+决策(供webui展示)
+internal/webui/      只读仪表盘 + 热加载配置表单(Basic Auth 保护,默认关闭)
+internal/config/     YAML 配置加载 + 环境变量覆盖(密钥不落盘)+ Store(热加载)
 internal/integration/ 端到端闭环测试(假 LLM + 真 WebSocket,验证完整协议栈)
+scripts/start.sh     统一启动脚本(检查配置/密钥、按需编译、启动)
 deploy/              部署脚本与文档
 config.example.yaml  配置文件模板
 ```

@@ -1,0 +1,210 @@
+// Package webui is a small, dependency-free read+hot-reload dashboard for
+// the gateway: a "what is actually happening right now" view (recent
+// chat/ambient events and decisions, from internal/eventlog) plus a form to
+// change the handful of settings that are safe to change without a
+// restart (internal/config.Store's HotFields).
+//
+// Deliberately NOT a general admin panel: listen addresses, the LLM base
+// URL, the database DSN, SOAP/web_search settings etc. still require
+// editing config.yaml and restarting the process (see deploy/deploy.md).
+// Protected by HTTP Basic Auth; if no password is configured the server
+// refuses to start serving (see NewServer) rather than silently running
+// unauthenticated.
+package webui
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"fmt"
+	"html/template"
+	"net/http"
+	"time"
+
+	"github.com/BBDXF/wow-llm-ac-bot/internal/config"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
+)
+
+// Bridge is the subset of *bridge.Server the dashboard needs to list
+// currently-active bots (same "bot.list_active" RPC that the
+// list_active_bots MCP tool uses -- see internal/mcpserver/tools.go).
+type Bridge interface {
+	Call(ctx context.Context, method string, params any) (json.RawMessage, error)
+}
+
+// Server is an http.Handler serving the dashboard. Construct with New.
+type Server struct {
+	store    *config.Store
+	eventLog *eventlog.Log
+	bridge   Bridge
+	username string
+	password string
+	mux      *http.ServeMux
+}
+
+// New builds the dashboard handler. username/password must both be
+// non-empty -- callers (cmd/gateway) are expected to refuse to start the
+// webui at all rather than call New with blank credentials.
+func New(store *config.Store, log *eventlog.Log, b Bridge, username, password string) *Server {
+	s := &Server{store: store, eventLog: log, bridge: b, username: username, password: password}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", s.handleIndex)
+	mux.HandleFunc("/api/events", s.handleEvents)
+	mux.HandleFunc("/api/bots", s.handleBots)
+	mux.HandleFunc("/api/config", s.handleConfig)
+	s.mux = mux
+	return s
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	user, pass, ok := r.BasicAuth()
+	if !ok || subtle.ConstantTimeCompare([]byte(user), []byte(s.username)) != 1 ||
+		subtle.ConstantTimeCompare([]byte(pass), []byte(s.password)) != 1 {
+		w.Header().Set("WWW-Authenticate", `Basic realm="wow-llm-ac-bot"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	s.mux.ServeHTTP(w, r)
+}
+
+var indexTemplate = template.Must(template.New("index").Parse(`<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><title>wow-llm-ac-bot dashboard</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem;color:#222}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+td,th{border-bottom:1px solid #ddd;padding:.3rem .5rem;text-align:left}
+.kind-chat_in,.kind-ambient_in{color:#555}
+.kind-bot_say{color:#0a7d26;font-weight:600}
+.kind-no_action{color:#999}
+.kind-trade_decision{color:#a85b00}
+form{display:grid;gap:.5rem;max-width:420px;margin:1rem 0}
+label{font-size:.85rem;color:#444}
+input{padding:.3rem}
+button{padding:.4rem 1rem;width:fit-content}
+#status{font-size:.85rem}
+</style></head>
+<body>
+<h1>wow-llm-ac-bot</h1>
+
+<h2>在线 LLM bot</h2>
+<ul id="bots"><li>加载中…</li></ul>
+
+<h2>运行时设置（无需重启）</h2>
+<form id="hotform">
+  <label>reply_min_cooldown_seconds
+    <input type="number" min="0" name="replyMinCooldownSeconds"></label>
+  <label>ambient_reply_probability (0-1)
+    <input type="number" min="0" max="1" step="0.01" name="ambientReplyProbability"></label>
+  <label>llm model
+    <input type="text" name="llmModel"></label>
+  <button type="submit">保存</button>
+  <span id="status"></span>
+</form>
+
+<h2>最近事件</h2>
+<table><thead><tr><th>时间</th><th>类型</th><th>bot</th><th>来源</th><th>内容</th></tr></thead>
+<tbody id="events"></tbody></table>
+
+<script>
+async function refresh() {
+  const [events, bots] = await Promise.all([
+    fetch('/api/events?n=100').then(r => r.json()),
+    fetch('/api/bots').then(r => r.json()),
+  ]);
+  const tbody = document.getElementById('events');
+  tbody.innerHTML = events.slice().reverse().map(e =>
+    '<tr class="kind-' + e.kind + '"><td>' + new Date(e.time).toLocaleTimeString() +
+    '</td><td>' + e.kind + '</td><td>' + (e.botGuid||'') + '</td><td>' + (e.from||'') +
+    '</td><td>' + (e.text||'') + '</td></tr>').join('');
+  const botsEl = document.getElementById('bots');
+  const list = Array.isArray(bots) ? bots : (bots && bots.bots) || [];
+  botsEl.innerHTML = list.length ? list.map(b => '<li>' + JSON.stringify(b) + '</li>').join('') : '<li>(无)</li>';
+}
+refresh();
+setInterval(refresh, 4000);
+
+async function loadConfig() {
+  const cfg = await fetch('/api/config').then(r => r.json());
+  const f = document.getElementById('hotform');
+  f.replyMinCooldownSeconds.value = cfg.replyMinCooldownSeconds;
+  f.ambientReplyProbability.value = cfg.ambientReplyProbability;
+  f.llmModel.value = cfg.llmModel;
+}
+loadConfig();
+
+document.getElementById('hotform').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const body = {
+    replyMinCooldownSeconds: Number(f.replyMinCooldownSeconds.value),
+    ambientReplyProbability: Number(f.ambientReplyProbability.value),
+    llmModel: f.llmModel.value,
+  };
+  const res = await fetch('/api/config', {method: 'POST', body: JSON.stringify(body)});
+  document.getElementById('status').textContent = res.ok ? '已保存' : '保存失败: ' + await res.text();
+});
+</script>
+</body></html>`))
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_ = indexTemplate.Execute(w, nil)
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	n := 100
+	if v := r.URL.Query().Get("n"); v != "" {
+		fmt.Sscanf(v, "%d", &n)
+	}
+	entries := s.eventLog.Recent(n)
+	writeJSON(w, entries)
+}
+
+func (s *Server) handleBots(w http.ResponseWriter, r *http.Request) {
+	if s.bridge == nil {
+		writeJSON(w, []any{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	result, err := s.bridge.Call(ctx, "bot.list_active", map[string]any{})
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if len(result) == 0 {
+		w.Write([]byte("[]"))
+		return
+	}
+	w.Write(result)
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		writeJSON(w, s.store.HotFields())
+	case http.MethodPost:
+		var hf config.HotFields
+		if err := json.NewDecoder(r.Body).Decode(&hf); err != nil {
+			http.Error(w, "invalid JSON body: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := s.store.UpdateHotFields(hf); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		writeJSON(w, s.store.HotFields())
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}

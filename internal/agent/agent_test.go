@@ -186,7 +186,7 @@ func TestAmbientEventProbabilityGateSkipsBelowThreshold(t *testing.T) {
 	fl := &fakeLLM{toolName: "bot_say", toolArgs: `{"text":"nice"}`}
 	fb := &fakeBridge{}
 	a := New(fl, fb, 0)
-	a.AmbientReplyProbability = 0.1
+	a.SetAmbientReplyProbability(0.1)
 	a.rand = &fakeRand{values: []float64{0.5}} // 0.5 >= 0.1, should skip
 
 	a.HandleAmbientEvent(mustJSON(t, AmbientEvent{BotGuid: 1, Kind: "kill", Detail: "Wolf"}))
@@ -200,7 +200,7 @@ func TestAmbientEventProbabilityGateProceedsBelowThreshold(t *testing.T) {
 	fl := &fakeLLM{toolName: "bot_say", toolArgs: `{"text":"nice"}`}
 	fb := &fakeBridge{}
 	a := New(fl, fb, 0)
-	a.AmbientReplyProbability = 0.5
+	a.SetAmbientReplyProbability(0.5)
 	a.rand = &fakeRand{values: []float64{0.1}} // 0.1 < 0.5, should proceed
 
 	a.HandleAmbientEvent(mustJSON(t, AmbientEvent{BotGuid: 1, Kind: "kill", Detail: "Wolf"}))

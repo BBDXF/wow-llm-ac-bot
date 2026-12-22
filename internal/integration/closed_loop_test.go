@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -48,6 +49,7 @@ func (s scriptedLLM) ChooseTool(ctx context.Context, systemPrompt, userMessage s
 // (notifications like "bot.say") is delivered on the Notifications channel.
 type testClient struct {
 	ws            *websocket.Conn
+	writeMu       sync.Mutex
 	Notifications chan map[string]any
 }
 
@@ -79,7 +81,9 @@ func dialTestClient(t *testing.T, httpURL string) *testClient {
 					"id":      m["id"],
 					"result":  map[string]any{"name": "TestBot", "class": 1, "isTank": true},
 				})
+				tc.writeMu.Lock()
 				_ = ws.WriteMessage(websocket.TextMessage, reply)
+				tc.writeMu.Unlock()
 				continue
 			}
 			tc.Notifications <- m
@@ -91,6 +95,8 @@ func dialTestClient(t *testing.T, httpURL string) *testClient {
 
 func (tc *testClient) send(t *testing.T, raw string) {
 	t.Helper()
+	tc.writeMu.Lock()
+	defer tc.writeMu.Unlock()
 	if err := tc.ws.WriteMessage(websocket.TextMessage, []byte(raw)); err != nil {
 		t.Fatalf("write: %v", err)
 	}
@@ -170,7 +176,7 @@ func TestStage4AmbientEventClosedLoop(t *testing.T) {
 	bridgeSrv := bridge.NewServer()
 	fakeLLM := scriptedLLM{toolName: "bot_say", toolArgs: `{"text":"Nice loot!"}`}
 	ag := agent.New(fakeLLM, bridgeSrv, 0)
-	ag.AmbientReplyProbability = 1
+	ag.SetAmbientReplyProbability(1)
 	bridgeSrv.RegisterNotificationHandler("bot.event.ambient", ag.HandleAmbientEvent)
 
 	httpSrv := httptest.NewServer(bridgeSrv)
@@ -191,7 +197,7 @@ func TestStage4AmbientEventGatedOut(t *testing.T) {
 	bridgeSrv := bridge.NewServer()
 	fakeLLM := scriptedLLM{toolName: "bot_say", toolArgs: `{"text":"Nice loot!"}`}
 	ag := agent.New(fakeLLM, bridgeSrv, 0)
-	ag.AmbientReplyProbability = 0 // default: never evaluate ambient events
+	ag.SetAmbientReplyProbability(0) // default: never evaluate ambient events
 	bridgeSrv.RegisterNotificationHandler("bot.event.ambient", ag.HandleAmbientEvent)
 
 	httpSrv := httptest.NewServer(bridgeSrv)

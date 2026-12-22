@@ -55,3 +55,18 @@ web_search:
   # export the env var to disable the web_search tool entirely.
   #   export WOW_LLM_TAVILY_API_KEY=tvly-...
   api_key_env: "WOW_LLM_TAVILY_API_KEY"
+
+webui:
+  # Read-only dashboard (recent chat/ambient events) + hot-reload form for
+  # reply_min_cooldown_seconds / ambient_reply_probability / llm.model.
+  # Off by default: it exposes chat content and a config-write endpoint,
+  # so turning it on is a deliberate choice, protected by HTTP Basic Auth.
+  enabled: false
+  listen: ":8789"
+  username: "admin"
+  # Name of the env var holding the dashboard's Basic Auth password:
+  #   export WOW_LLM_WEBUI_PASSWORD=...
+  password_env: "WOW_LLM_WEBUI_PASSWORD"
+  # How many recent events the in-memory ring buffer keeps (not persisted
+  # to disk; see internal/eventlog).
+  event_log_capacity: 500

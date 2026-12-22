@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -42,17 +43,34 @@ type Client interface {
 type OpenAIClient struct {
 	BaseURL    string
 	APIKey     string
-	Model      string
 	HTTPClient *http.Client
+
+	mu    sync.RWMutex
+	model string
 }
 
 func NewOpenAIClient(baseURL, apiKey, model string) *OpenAIClient {
 	return &OpenAIClient{
 		BaseURL:    baseURL,
 		APIKey:     apiKey,
-		Model:      model,
+		model:      model,
 		HTTPClient: &http.Client{Timeout: 30 * time.Second},
 	}
+}
+
+// SetModel changes the model used for subsequent ChooseTool calls. Safe to
+// call concurrently with ChooseTool (internal/webui's hot-reload endpoint
+// uses this).
+func (c *OpenAIClient) SetModel(model string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.model = model
+}
+
+func (c *OpenAIClient) Model() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.model
 }
 
 type chatMessage struct {
@@ -109,7 +127,7 @@ func (c *OpenAIClient) ChooseTool(ctx context.Context, systemPrompt, userMessage
 	}
 
 	reqBody := chatRequest{
-		Model: c.Model,
+		Model: c.Model(),
 		Messages: []chatMessage{
 			{Role: "system", Content: systemPrompt},
 			{Role: "user", Content: userMessage},

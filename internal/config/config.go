@@ -18,6 +18,7 @@ type Config struct {
 	Bot       BotConfig       `yaml:"bot"`
 	SOAP      SOAPConfig      `yaml:"soap"`
 	WebSearch WebSearchConfig `yaml:"web_search"`
+	WebUI     WebUIConfig     `yaml:"webui"`
 }
 
 type BridgeConfig struct {
@@ -119,6 +120,31 @@ func (w WebSearchConfig) APIKey() string {
 	return os.Getenv(name)
 }
 
+type WebUIConfig struct {
+	// Enabled must be explicitly turned on. Off by default: the dashboard
+	// exposes operational detail (chat content, bot list) and a
+	// config-write endpoint, so it should be a deliberate choice, same as
+	// SOAP.
+	Enabled bool   `yaml:"enabled"`
+	Listen  string `yaml:"listen"`
+	// Username/PasswordEnv gate HTTP Basic Auth. The password is never
+	// written to the YAML file -- same convention as SOAP/LLM API keys.
+	Username    string `yaml:"username"`
+	PasswordEnv string `yaml:"password_env"`
+	// EventLogCapacity bounds the in-memory ring buffer of recent events
+	// shown on the dashboard (internal/eventlog). This is NOT a
+	// persistent audit log; see internal/eventlog's doc comment.
+	EventLogCapacity int `yaml:"event_log_capacity"`
+}
+
+func (w WebUIConfig) Password() string {
+	name := w.PasswordEnv
+	if name == "" {
+		name = "WOW_LLM_WEBUI_PASSWORD"
+	}
+	return os.Getenv(name)
+}
+
 func Default() Config {
 	return Config{
 		Bridge: BridgeConfig{Listen: ":8787", Path: "/bridge"},
@@ -134,6 +160,13 @@ func Default() Config {
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",
 		},
 		WebSearch: WebSearchConfig{APIKeyEnv: "WOW_LLM_TAVILY_API_KEY"},
+		WebUI: WebUIConfig{
+			Enabled:          false,
+			Listen:           ":8789",
+			Username:         "admin",
+			PasswordEnv:      "WOW_LLM_WEBUI_PASSWORD",
+			EventLogCapacity: 500,
+		},
 	}
 }
 
@@ -148,4 +181,11 @@ func Load(path string) (Config, error) {
 		return cfg, fmt.Errorf("parsing config file %s: %w", path, err)
 	}
 	return cfg, nil
+}
+
+// marshalYAML serializes cfg back to YAML, used by Store.UpdateHotFields to
+// persist a hot-reloaded config to disk. Comments/formatting of a
+// hand-edited file are not preserved; see deploy/deploy.md.
+func marshalYAML(cfg Config) ([]byte, error) {
+	return yaml.Marshal(cfg)
 }

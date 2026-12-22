@@ -49,7 +49,20 @@ gateway: bridge listening on :8787/bridge, mcp listening on :8788/mcp
 不带 `--config` 直接运行也可以,会使用内置默认值(等价于
 `config.example.yaml` 去掉 database.dsn 和真实 api key)。
 
-## systemd 部署(推荐方式)
+## 统一启动脚本
+
+```bash
+cp config.example.yaml config.yaml   # 第一次运行必须先有这个文件
+export WOW_LLM_API_KEY=sk-...
+./scripts/start.sh
+```
+
+`scripts/start.sh` 会:检查 `config.yaml` 是否存在、检查已开启的功能
+(SOAP/web_search/webui)对应的密钥环境变量是否设置(缺失只警告,不强制退出)、
+如果 `bin/gateway` 还没编译就自动 `go build`,然后启动。`WOW_LLM_CONFIG`/
+`WOW_LLM_BIN` 两个环境变量可以覆盖默认的配置文件路径/二进制路径。
+
+## systemd 部署(推荐的生产方式)
 
 ```bash
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin wow-llm-gateway
@@ -106,6 +119,33 @@ journalctl -u wow-llm-gateway -f
    - 配置了 `WOW_LLM_TAVILY_API_KEY` 时,MCP 工具列表应出现 `web_search`。
    - 真人尝试对一个"非队友"的 LLM bot 发起交易,应被自动拒绝(本地规则,
      不经过 LLM,见 `lua_scripts/llm_bridge_bot.lua` 的 "Trade" 小节)。
+
+## Web 管理界面(只读查看 + 热加载配置)
+
+```bash
+export WOW_LLM_WEBUI_PASSWORD=choose-a-password
+```
+
+```yaml
+# config.yaml
+webui:
+  enabled: true
+  listen: ":8789"
+  username: "admin"
+```
+
+浏览器打开 `http://<本机地址>:8789`(HTTP Basic Auth,账号 `webui.username`,
+密码是 `WOW_LLM_WEBUI_PASSWORD`),可以看到:
+
+- 最近的聊天/ambient 事件和 bot 的决策(`bot_say`/`no_action`),内存环形
+  缓冲区,**不落盘**,重启进程后清空(不是审计日志,只是"现在发生了什么");
+- 当前在线(拥有 LLM 交互能力)的 bot 列表;
+- 一个表单,可以不重启进程就修改 `reply_min_cooldown_seconds` /
+  `ambient_reply_probability` / `llm.model` 这三项(每 3 秒生效一次,见
+  `cmd/gateway/main.go` 的 `pollHotFields`);修改会连同整份配置重新写回
+  `config.yaml`(**会丢失手写的注释/格式**,这是已知且刻意接受的取舍)。
+  其余配置项(监听地址、数据库 DSN、SOAP/web_search 设置等)仍然只能通过
+  编辑 `config.yaml` + 重启生效。
 
 ## 已知限制
 

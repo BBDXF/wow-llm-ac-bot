@@ -32,10 +32,12 @@ import (
 	"github.com/BBDXF/wow-llm-ac-bot/internal/agent"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/bridge"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/config"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/soap"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/websearch"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/webui"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/worlddb"
 )
 
@@ -53,12 +55,23 @@ func main() {
 		}
 		cfg = loaded
 	}
+	// Store wraps cfg for the webui's hot-reload endpoint; its persistence
+	// path is only set when we actually loaded from a file, so running
+	// with built-in defaults never writes anything to disk.
+	cfgStore := config.NewStore(cfg, *configPath)
 
 	bridgeSrv := bridge.NewServer()
 
 	llmClient := llm.NewOpenAIClient(cfg.LLM.BaseURL, cfg.LLM.APIKey(), cfg.LLM.Model)
 	ag := agent.New(llmClient, bridgeSrv, time.Duration(cfg.Bot.ReplyMinCooldownSeconds)*time.Second)
-	ag.AmbientReplyProbability = cfg.Bot.AmbientReplyProbability
+	ag.SetAmbientReplyProbability(cfg.Bot.AmbientReplyProbability)
+	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
+
+	// Applies whatever internal/webui's /api/config endpoint most recently
+	// wrote to cfgStore onto the live agent/llmClient. Polling rather than
+	// a callback keeps internal/webui decoupled from internal/agent and
+	// internal/llm (it only knows about *config.Store).
+	go pollHotFields(cfgStore, ag, llmClient)
 
 	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/
 	// "bot.event.ambient", ...) (see lua_scripts/llm_bridge_bot.lua)
@@ -96,6 +109,7 @@ func main() {
 
 	bridgeHTTP := &http.Server{Addr: cfg.Bridge.Listen, Handler: withPath(cfg.Bridge.Path, bridgeSrv)}
 	mcpHTTP := &http.Server{Addr: cfg.MCP.Listen, Handler: withPath(cfg.MCP.Path, mcpSrv)}
+	servers := []*http.Server{bridgeHTTP, mcpHTTP}
 
 	go runServer("bridge", bridgeHTTP)
 	go runServer("mcp", mcpHTTP)
@@ -103,7 +117,44 @@ func main() {
 	log.Printf("gateway: bridge listening on %s%s, mcp listening on %s%s",
 		cfg.Bridge.Listen, cfg.Bridge.Path, cfg.MCP.Listen, cfg.MCP.Path)
 
-	waitForShutdown(bridgeHTTP, mcpHTTP)
+	if cfg.WebUI.Enabled {
+		password := cfg.WebUI.Password()
+		if password == "" {
+			log.Fatalf("gateway: webui.enabled is true but no password is set (export %s)", firstNonEmpty(cfg.WebUI.PasswordEnv, "WOW_LLM_WEBUI_PASSWORD"))
+		}
+		webuiSrv := webui.New(cfgStore, ag.EventLog, bridgeSrv, cfg.WebUI.Username, password)
+		webuiHTTP := &http.Server{Addr: cfg.WebUI.Listen, Handler: webuiSrv}
+		servers = append(servers, webuiHTTP)
+		go runServer("webui", webuiHTTP)
+		log.Printf("gateway: webui listening on %s", cfg.WebUI.Listen)
+	} else {
+		log.Println("gateway: webui.enabled is false, dashboard is disabled")
+	}
+
+	waitForShutdown(servers...)
+}
+
+// pollHotFields applies internal/config.Store's hot-reloadable fields onto
+// the live agent and LLM client every few seconds. A short interval is
+// fine: this is a human clicking "save" in a browser, not a hot path.
+func pollHotFields(store *config.Store, ag *agent.Agent, llmClient *llm.OpenAIClient) {
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for range ticker.C {
+		hf := store.HotFields()
+		ag.SetMinCooldown(time.Duration(hf.ReplyMinCooldownSeconds) * time.Second)
+		ag.SetAmbientReplyProbability(hf.AmbientReplyProbability)
+		llmClient.SetModel(hf.LLMModel)
+	}
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func withPath(path string, handler http.Handler) http.Handler {

@@ -11,6 +11,11 @@
 // gating applied BEFORE the model is ever called (the cheapest, most
 // important layer per 8.2.1), and per-bot persona templating fetched via
 // "bot.query.profile" (8.3's "static persona, filled from variables").
+// The webui/hot-reload feature adds: MinCooldown and AmbientReplyProbability
+// are mutex-guarded and changeable at runtime via SetMinCooldown/
+// SetAmbientReplyProbability (internal/webui calls these), and every
+// decision is optionally recorded to EventLog for internal/webui's
+// dashboard.
 package agent
 
 import (
@@ -22,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
 )
@@ -79,27 +85,24 @@ type Agent struct {
 	LLM    llm.Client
 	Bridge Bridge
 
-	// MinCooldown is the hard floor on how often a given bot may speak,
-	// regardless of model output.
-	MinCooldown time.Duration
-
-	// AmbientReplyProbability is the chance ([0,1]) that an ambient event
-	// (kill/loot/zone-change) is even evaluated by the model at all.
-	// Direct chat events are never subject to this gate. Zero disables
-	// ambient replies entirely without needing a separate on/off flag.
-	AmbientReplyProbability float64
+	// EventLog, if set, receives a record of every incoming event and
+	// outgoing decision -- purely for internal/webui's dashboard; nil is
+	// fine (no-op) and is what every test that doesn't care about it gets.
+	EventLog *eventlog.Log
 
 	rand randSource
 
-	mu       sync.Mutex
-	lastSaid map[uint32]time.Time
+	mu                      sync.Mutex
+	minCooldown             time.Duration
+	ambientReplyProbability float64
+	lastSaid                map[uint32]time.Time
 }
 
 func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
 	return &Agent{
 		LLM:         client,
 		Bridge:      b,
-		MinCooldown: minCooldown,
+		minCooldown: minCooldown,
 		rand:        globalRand{},
 		lastSaid:    map[uint32]time.Time{},
 	}
@@ -108,6 +111,35 @@ func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
 type globalRand struct{}
 
 func (globalRand) Float64() float64 { return rand.Float64() }
+
+// SetMinCooldown changes the per-bot cooldown floor at runtime (safe to
+// call concurrently with event handling -- internal/webui's config-reload
+// endpoint uses this).
+func (a *Agent) SetMinCooldown(d time.Duration) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.minCooldown = d
+}
+
+func (a *Agent) MinCooldown() time.Duration {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.minCooldown
+}
+
+// SetAmbientReplyProbability changes the ambient-event gate at runtime
+// (same concurrency note as SetMinCooldown).
+func (a *Agent) SetAmbientReplyProbability(p float64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.ambientReplyProbability = p
+}
+
+func (a *Agent) AmbientReplyProbability() float64 {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.ambientReplyProbability
+}
 
 // HandleChatEvent implements the bridge.NotificationHandler signature for
 // "bot.event.chat": decode, decide, (maybe) reply. Errors are logged, not
@@ -119,6 +151,8 @@ func (a *Agent) HandleChatEvent(params json.RawMessage) {
 		log.Printf("agent: malformed bot.event.chat payload, dropping: %v", err)
 		return
 	}
+
+	a.logEvent(eventlog.Entry{Kind: eventlog.KindChatIn, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -140,9 +174,12 @@ func (a *Agent) HandleAmbientEvent(params json.RawMessage) {
 		return
 	}
 
-	if a.AmbientReplyProbability <= 0 || a.rand.Float64() >= a.AmbientReplyProbability {
+	probability := a.AmbientReplyProbability()
+	if probability <= 0 || a.rand.Float64() >= probability {
 		return
 	}
+
+	a.logEvent(eventlog.Entry{Kind: eventlog.KindAmbientIn, BotGuid: ev.BotGuid, Text: ev.Kind + ": " + ev.Detail})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -184,6 +221,7 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage string) 
 
 	switch tc.Name {
 	case "no_action":
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindNoAction, BotGuid: botGuid})
 		return nil
 	case "bot_say":
 		var args struct {
@@ -195,12 +233,14 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage string) 
 		text := mcpserver.SanitizeOutboundText(args.Text)
 		if text == "" {
 			log.Printf("agent: bot %d bot_say text was empty after sanitization, treating as no_action", botGuid)
+			a.logEvent(eventlog.Entry{Kind: eventlog.KindNoAction, BotGuid: botGuid})
 			return nil
 		}
 		if err := a.Bridge.Notify("bot.say", map[string]any{"botGuid": botGuid, "text": text}); err != nil {
 			return fmt.Errorf("forwarding bot.say to AC: %w", err)
 		}
 		a.markSaid(botGuid)
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindBotSay, BotGuid: botGuid, Text: text})
 		return nil
 	default:
 		// Defensive: the model chose something outside the two tools we
@@ -208,6 +248,13 @@ func (a *Agent) decide(ctx context.Context, botGuid uint32, userMessage string) 
 		// than silently guessing what was meant.
 		return fmt.Errorf("model chose unexpected tool %q", tc.Name)
 	}
+}
+
+func (a *Agent) logEvent(e eventlog.Entry) {
+	if a.EventLog == nil {
+		return
+	}
+	a.EventLog.Add(e)
 }
 
 // fetchProfile fetches persona fields for the system prompt (8.3). A
@@ -229,7 +276,11 @@ func (a *Agent) fetchProfile(ctx context.Context, botGuid uint32) *Profile {
 }
 
 func (a *Agent) allowedToSpeak(botGuid uint32) bool {
-	if a.MinCooldown <= 0 {
+	a.mu.Lock()
+	cooldown := a.minCooldown
+	a.mu.Unlock()
+
+	if cooldown <= 0 {
 		return true
 	}
 	a.mu.Lock()
@@ -238,7 +289,7 @@ func (a *Agent) allowedToSpeak(botGuid uint32) bool {
 	if !ok {
 		return true
 	}
-	return time.Since(last) >= a.MinCooldown
+	return time.Since(last) >= cooldown
 }
 
 func (a *Agent) markSaid(botGuid uint32) {

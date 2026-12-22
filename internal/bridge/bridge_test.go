@@ -193,7 +193,15 @@ func TestNotificationHandlerCanCallBackWithoutDeadlock(t *testing.T) {
 
 	client := newTestClient(t, httpSrv)
 
-	// Act as AC: whatever request we receive, reply immediately.
+	notif := []byte(`{"jsonrpc":"2.0","method":"needs.callback","params":{}}`)
+	if err := client.WriteMessage(websocket.TextMessage, notif); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	// Act as AC: whatever request we receive, reply immediately. Started
+	// strictly after our own write above completes, so the two writes on
+	// this connection are never concurrent (the server's request won't
+	// arrive until after it has processed our notification anyway).
 	go func() {
 		_, data, err := client.ReadMessage()
 		if err != nil {
@@ -204,11 +212,6 @@ func TestNotificationHandlerCanCallBackWithoutDeadlock(t *testing.T) {
 		reply, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m["id"], "result": map[string]any{}})
 		_ = client.WriteMessage(websocket.TextMessage, reply)
 	}()
-
-	notif := []byte(`{"jsonrpc":"2.0","method":"needs.callback","params":{}}`)
-	if err := client.WriteMessage(websocket.TextMessage, notif); err != nil {
-		t.Fatalf("write: %v", err)
-	}
 
 	select {
 	case <-done:
