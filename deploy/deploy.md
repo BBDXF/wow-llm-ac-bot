@@ -72,6 +72,9 @@ docker compose up -d        # 使用仓库根目录的 docker-compose.yml
   只改数据库里的角色名,不改游戏服务端:网关把 `UPDATE` 语句写到 `/config/rename-bots.sql`,让服务器关闭,
   启动脚本在只有 MySQL 运行时执行语句,再重新启动(约几分钟,玩家掉线)。名字 2-12 个字、不能重名。
   需要 `database.dsn`(一键镜像默认有)。**没有在游戏里实测过**:带符号的名字、中文名在客户端的显示都未验证。
+- **延后重启(一键镜像):** 控制台「设置」页的「延后重启」可以让 gateway(改配置后)或游戏服务器在 5 秒到 1 小时后重启,
+  可随时取消;服务器重启时游戏里会有 AzerothCore 自己的倒计时提示。网页改 bot 名字的「应用」也带同样的延后选项。
+  gateway 重启靠启动脚本在它退出后 3 秒拉起;服务器重启靠控制台 `server shutdown N` + `/config/restart-server` 标记。没有实测过。
 - **playerbots 自带闲聊默认开启**(`WOW_NATIVE_CHAT=1`):随机 bot 照常闲聊、互相回话、往频道广播。已启用 LLM 的 bot 由 Lua 脚本加 `llm-nochat` 策略单独静音(需要打过补丁的基础镜像,见 `docs/capabilities.md`);**没有补丁、Lua 没加载、bot 刚重登还没被 Lua 见到、或用 `!llm off` 关掉时,这些 bot 会和 LLM 双回复**:真人悄悄话/小队发言后约 1/5(点名则必回)再冒出一句预设台词,5–15 秒后到。设 `WOW_NATIVE_CHAT=0` 则入口脚本每次启动把 `playerbots.conf` 的 `RandomBotTalk`、`EnableBroadcasts`、`RandomBotSuggestDungeons`、`EnableGreet` 写成 0,所有 bot 都不再自发闲聊(命令和自动交易不受影响)。
 - 玩家在聊天里提到物品时,bot 自动打开交易窗口(`EnableAutoTradeOnItemMention`,playerbots 默认开启,`WOW_AUTO_TRADE=0` 关闭)。
 - 日志:游戏目录下 `*.log` 超过 `WOW_LOG_MAX_MB`(默认 50)每 5 分钟清空;compose 对容器日志做了 50MB × 3 轮转。

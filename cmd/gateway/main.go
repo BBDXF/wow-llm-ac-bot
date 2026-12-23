@@ -39,6 +39,7 @@ import (
 	"github.com/BBDXF/wow-llm-ac-bot/internal/bridge"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/config"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/restarter"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/soap"
@@ -194,25 +195,29 @@ func main() {
 		if worldDB != nil {
 			webuiSrv.SetPlayers(func(ctx context.Context) (any, error) { return worldDB.OnlinePlayers(ctx) })
 		}
+		// One-click image only: the entrypoint exports these paths.
+		var rst *restarter.Restarter
+		renameSQL := os.Getenv("WOW_RENAME_SQL")
+		if console, marker := os.Getenv("WOW_AC_CONSOLE"), os.Getenv("WOW_RESTART_MARKER"); console != "" && marker != "" {
+			rst = restarter.New(console, marker, renameSQL)
+			webuiSrv.SetRestart(webui.RestartAPI{Gateway: rst.Gateway, Server: rst.Server, Cancel: rst.Cancel, Pending: rst.Pending})
+		}
 		if worldDB != nil {
 			api := webui.BotNamesAPI{
 				List:      func(ctx context.Context) (any, error) { return worldDB.BotChars(ctx) },
 				NameTaken: worldDB.NameTaken,
 			}
-			// One-click image only: the entrypoint exports these two paths.
-			sqlFile, console := os.Getenv("WOW_RENAME_SQL"), os.Getenv("WOW_AC_CONSOLE")
-			if sqlFile != "" && console != "" {
-				api.Apply = func(renames map[uint32]string) error {
+			if rst != nil {
+				api.Apply = func(renames map[uint32]string, delay time.Duration) error {
 					var sb strings.Builder
 					for guid, name := range renames { // names already validated by the web layer
 						fmt.Fprintf(&sb, "UPDATE acore_characters.characters SET name='%s' WHERE guid=%d;\n", name, guid)
 					}
-					if err := os.WriteFile(sqlFile, []byte(sb.String()), 0o644); err != nil {
-						return fmt.Errorf("writing %s: %w", sqlFile, err)
+					if err := os.WriteFile(renameSQL, []byte(sb.String()), 0o644); err != nil {
+						return fmt.Errorf("writing %s: %w", renameSQL, err)
 					}
-					// Graceful stop; the entrypoint applies the SQL while only
-					// MySQL is running, then starts the server again.
-					return os.WriteFile(console, []byte("server shutdown 5\n"), 0o644)
+					// The entrypoint applies the SQL while only MySQL runs.
+					return rst.Server(delay)
 				}
 			}
 			webuiSrv.SetBotNames(api)

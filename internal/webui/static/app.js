@@ -877,9 +877,9 @@
       if (!confirm('将修改 ' + renames.length + ' 个 bot 的名字,并重启服务器(约几分钟,玩家会掉线)。确定吗?')) return;
       msg.textContent = '提交中…';
       try {
-        const res = await fetch('/api/botnames/apply', { method: 'POST', body: JSON.stringify({ renames }) });
+        const res = await fetch('/api/botnames/apply', { method: 'POST', body: JSON.stringify({ renames, delaySeconds: Number($('#namesDelay').value) }) });
         if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
-        msg.textContent = '已提交:服务器 5 秒后关闭,改名后自动重启,稍后刷新本页。';
+        msg.textContent = '已提交:到点后服务器关闭,改名后自动重启,稍后刷新本页。可在「设置」页的「延后重启」里取消。';
       } catch (err) {
         msg.textContent = '失败:' + (err.message || err);
       }
@@ -936,7 +936,7 @@
           fillConfigForm(await res.json());
           loadFullConfig();
           showCfgAlert('alert-green', '已保存',
-            '已写入 config.yaml，需要重启 gateway 才会生效（docker compose restart / systemctl restart wow-llm-gateway）。');
+            '已写入 config.yaml，需要重启 gateway 才会生效（一键镜像可用下方「延后重启」;否则 docker compose restart / systemctl restart wow-llm-gateway）。');
         } else {
           const msg = (await res.text()).trim() || 'HTTP ' + res.status;
           showCfgAlert('alert-red', '保存失败', msg);
@@ -1068,6 +1068,55 @@
     }
   }
 
+  // ---------- 延后重启(仅一键镜像) ----------
+  function fmtLeft(at, now) {
+    const s = Math.max(0, at - now);
+    return s >= 60 ? '约 ' + Math.round(s / 60) + ' 分钟后' : s + ' 秒后';
+  }
+
+  function renderRestart(d) {
+    const p = d.pending || {};
+    for (const [t, id, label] of [['gateway', '#rstGwState', 'gateway'], ['server', '#rstSrvState', '游戏服务器']]) {
+      const box = $(id);
+      box.textContent = '';
+      if (p[t]) {
+        box.append(label + ' ' + fmtLeft(p[t], d.now) + ' 重启 ');
+        const b = el('button', 'btn btn-ghost', '取消');
+        b.addEventListener('click', () => restartCall('/api/restart/cancel', { target: t }));
+        box.append(b);
+      }
+    }
+  }
+
+  async function restartCall(url, body) {
+    try {
+      const res = await fetch(url, { method: 'POST', body: JSON.stringify(body) });
+      if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
+      renderRestart(await res.json());
+    } catch (err) {
+      alert('失败:' + (err.message || err));
+    }
+  }
+
+  async function loadRestart() {
+    try {
+      const res = await fetch('/api/restart');
+      const d = await res.json(); // 非一键镜像没有这个接口,返回的是页面,解析失败
+      if (!res.ok || !d.pending) throw new Error('n/a');
+      $('#restartPanel').hidden = false;
+      renderRestart(d);
+    } catch (_) { /* 不支持:面板保持隐藏 */ }
+  }
+
+  function bindRestart() {
+    $('#rstGw').addEventListener('click', () => {
+      if (confirm('重启 gateway?期间 bot 暂时不回话。')) restartCall('/api/restart', { target: 'gateway', delaySeconds: Number($('#rstGwDelay').value) });
+    });
+    $('#rstSrv').addEventListener('click', () => {
+      if (confirm('重启游戏服务器?约几分钟,玩家会掉线。')) restartCall('/api/restart', { target: 'server', delaySeconds: Number($('#rstSrvDelay').value) });
+    });
+  }
+
   // ---------- 视图切换 ----------
 
   function showView(name) {
@@ -1084,6 +1133,7 @@
       pollBots();
     }
     if (name === 'bots') loadNames();
+    if (name === 'settings') loadRestart();
   }
 
   // ---------- 轮询 ----------
@@ -1115,6 +1165,8 @@
 
     $('#botsRefresh').addEventListener('click', () => { pollBots(); loadNames(); });
     bindNames();
+    bindRestart();
+    loadRestart();
     document.querySelector('#view-cmds').addEventListener('click', (ev) => {
       const c = ev.target.closest('code.cmd');
       if (!c || !navigator.clipboard) return;

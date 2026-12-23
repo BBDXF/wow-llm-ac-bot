@@ -106,7 +106,7 @@
             <button class="btn" id="namesPrefix" type="button">加职业前缀</button>
             <button class="btn" id="namesRandom" type="button">换成随机中文网名(带前缀)</button>
             <button class="btn btn-ghost" id="namesReset" type="button">还原</button>
-            <button class="btn" id="namesApply" type="button" hidden>应用并重启服务器</button>
+            <select id="namesDelay" class="input" title="延后多久重启"><option value="5">立即(5 秒)</option><option value="60">1 分钟后</option><option value="300">5 分钟后</option><option value="600">10 分钟后</option><option value="1800">30 分钟后</option><option value="3600">1 小时后</option></select> <button class="btn" id="namesApply" type="button" hidden>应用并重启服务器</button>
             <span id="namesMsg"></span></p>
           <div id="namesList"></div>
         </div>
@@ -267,6 +267,23 @@
           <span class="hint">保存到 config.yaml，重启 gateway 后生效。</span>
         </div>
       </form>
+
+      <div class="fullcfg" id="restartPanel" hidden>
+        <div class="fullcfg-head">
+          <h2>延后重启</h2>
+          <p class="note">改了配置要重启 gateway 才生效(几秒,期间 bot 不回话);重启游戏服务器大约几分钟,玩家会掉线,游戏里会有服务器自己的倒计时提示。延后可以让你先通知玩家。</p>
+        </div>
+        <div class="olist">
+          <div class="cmdrow"><span class="cmddesc" style="min-width:130px">Gateway</span>
+            <select id="rstGwDelay" class="input"><option value="5">立即(5 秒)</option><option value="60">1 分钟后</option><option value="300">5 分钟后</option><option value="600">10 分钟后</option><option value="1800">30 分钟后</option><option value="3600">1 小时后</option></select>
+            <button class="btn" id="rstGw" type="button">重启 gateway</button>
+            <span id="rstGwState" class="hint"></span></div>
+          <div class="cmdrow"><span class="cmddesc" style="min-width:130px">游戏服务器</span>
+            <select id="rstSrvDelay" class="input"><option value="5">立即(5 秒)</option><option value="60">1 分钟后</option><option value="300">5 分钟后</option><option value="600">10 分钟后</option><option value="1800">30 分钟后</option><option value="3600">1 小时后</option></select>
+            <button class="btn" id="rstSrv" type="button">重启游戏服务器</button>
+            <span id="rstSrvState" class="hint"></span></div>
+        </div>
+      </div>
 
       <div class="fullcfg">
         <div class="fullcfg-head">

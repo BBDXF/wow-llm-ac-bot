@@ -27,6 +27,7 @@ set_conf() { sed -i -E "s|^Playerbots\.$1 = .*|Playerbots.$1 = $2|" etc/modules/
 # The dashboard's bot-rename page writes UPDATE statements here and asks
 # worldserver to stop through the console FIFO; see the main loop below.
 export WOW_RENAME_SQL=/config/rename-bots.sql
+export WOW_RESTART_MARKER=/config/restart-server
 export WOW_AC_CONSOLE=/tmp/ac-console
 
 # Random bots populate the world; keep the default small so problems are easy
@@ -163,9 +164,11 @@ while true; do
   # Rename file present and nobody asked the container to stop: apply it while
   # only MySQL is running (worldserver caches character names at startup), then
   # start everything again.
-  if [ -z "$stopping" ] && [ -s "$WOW_RENAME_SQL" ]; then
-    echo "[allinone] applying bot renames from $WOW_RENAME_SQL"
+  if [ -z "$stopping" ] && { [ -s "$WOW_RENAME_SQL" ] || [ -f "$WOW_RESTART_MARKER" ]; }; then
+    rm -f "$WOW_RESTART_MARKER"
     wait_mysql_gone
+    if [ -s "$WOW_RENAME_SQL" ]; then
+    echo "[allinone] applying bot renames from $WOW_RENAME_SQL"
     ./start-server.sh mysqld_only &>/tmp/mysqld-rename.log &
     mysqld_pid=$!
     for _ in $(seq 1 120); do [ -S /tmp/mysql_acore.sock ] && break; sleep 1; done
@@ -180,6 +183,7 @@ while true; do
     kill "$(pgrep -f 'mysql/bin/mysqld' | head -1)" 2>/dev/null
     wait "$mysqld_pid" 2>/dev/null
     wait_mysql_gone
+    fi
     [ -z "$stopping" ] || break
     start_ac
     continue

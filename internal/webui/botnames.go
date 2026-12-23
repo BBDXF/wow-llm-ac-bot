@@ -18,7 +18,7 @@ type BotNamesAPI struct {
 	NameTaken func(ctx context.Context, name string, guid uint32) (bool, error)
 	// Apply stores the renames and restarts the game server (nil when not
 	// running in the one-click image).
-	Apply func(renames map[uint32]string) error
+	Apply func(renames map[uint32]string, delay time.Duration) error
 }
 
 // Names a rename may use: letters, digits, Chinese characters and a few
@@ -53,7 +53,8 @@ func (s *Server) SetBotNames(a BotNamesAPI) {
 			return
 		}
 		var req struct {
-			Renames []struct {
+			DelaySeconds int `json:"delaySeconds"`
+			Renames      []struct {
 				Guid uint32 `json:"guid"`
 				Name string `json:"name"`
 			} `json:"renames"`
@@ -91,7 +92,11 @@ func (s *Server) SetBotNames(a BotNamesAPI) {
 			}
 			out[rn.Guid] = rn.Name
 		}
-		if err := a.Apply(out); err != nil {
+		if req.DelaySeconds < 0 || req.DelaySeconds > 86400 {
+			http.Error(w, "invalid delay", http.StatusBadRequest)
+			return
+		}
+		if err := a.Apply(out, time.Duration(req.DelaySeconds)*time.Second); err != nil {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
