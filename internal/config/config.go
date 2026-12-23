@@ -120,7 +120,7 @@ type BotConfig struct {
 	// joined the group) are shown to the model with each new party line.
 	PartyHistoryLines int `yaml:"party_history_lines"`
 
-	// RequireCJK: only player lines whose first character (after removing
+	// RequireCJK: only player WHISPERS (party chat is not filtered) whose first character (after removing
 	// item/spell hyperlinks) is Chinese are shown to the model. Everything
 	// else (playerbot commands, item links, English chatter) is still handled
 	// natively by the game and simply never reaches the LLM.

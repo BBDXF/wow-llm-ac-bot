@@ -74,7 +74,7 @@ bot:
   # How many recent party-chat lines (since the bot joined its group) the
   # model sees with each new party line. History is cleared on join/leave.
   party_history_lines: 20
-  # Only player lines whose first character (after removing item links) is
+  # Only player WHISPERS to a bot (party chat is not filtered) whose first character (after removing item links) is
   # Chinese reach the model. playerbot commands ("stats", "c", "cast 123"),
   # bare item links and English chatter are skipped here -- the game still
   # handles them natively. Set false if players chat in English.

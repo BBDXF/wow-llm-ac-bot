@@ -133,7 +133,7 @@ type Agent struct {
 	history                 map[uint32][]historyLine // per-bot party transcript since joining
 	botGroup                map[uint32]string        // bot -> group id last seen in party chat
 	states                  map[uint32]cachedState   // bot -> self/party review, fetched lazily
-	// RequireCJK drops non-Chinese-leading player lines before the model (see filter.go).
+	// RequireCJK drops non-Chinese-leading player WHISPERS before the model (see filter.go); party chat is not filtered.
 	RequireCJK bool
 	names      map[uint32]string // bot guid -> character name (for the dashboard)
 }
@@ -260,10 +260,6 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 		return
 	}
 
-	if ok, why := ShouldForwardToModel(ev.Text, a.RequireCJK); !ok {
-		a.logEvent(eventlog.Entry{Kind: eventlog.KindFiltered, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: why + ": " + ev.Text})
-		return
-	}
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindPartyIn, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 	prior := a.recordPartyLine(ev)
 
