@@ -136,7 +136,9 @@ end
 -- see docs/capabilities.md): while a bot has it, playerbots does not give its own
 -- preset chat replies, because the LLM answers instead. Commands are unaffected.
 -- ResetStrategies (login, group changes, battlegrounds) wipes strategies, so this
--- is re-asserted whenever the bot is seen. On an image without the patch the
+-- is re-asserted from the chat hooks below: native replies are only ever a
+-- reaction to a chat line, and our hook for that line runs BEFORE the bot
+-- handles it, so there is no polling timer. On an image without the patch the
 -- strategy does not exist and every call is a harmless no-op.
 local NOCHAT_STRATEGY = "llm-nochat"
 local STATE_NON_COMBAT = 1
@@ -163,19 +165,6 @@ local function enableBot(bot)
     llmEnabledBots[botGuid] = true
     botGuids[botGuid] = bot:GetGUID()
     setNativeChat(bot, true)
-    -- playerbots resets a bot's strategies a moment AFTER it gets a master
-    -- (UpdateAIGroupMaster -> ResetStrategies), wiping what we just set; set it
-    -- again once that has happened.
-    if CreateLuaEvent then
-        pcall(CreateLuaEvent, function()
-            if llmEnabledBots[botGuid] then
-                local b = resolveBot(botGuid)
-                if b then
-                    setNativeChat(b, true)
-                end
-            end
-        end, 3000, 1)
-    end
 end
 
 local function disableBot(botGuid)
@@ -185,21 +174,6 @@ local function disableBot(botGuid)
     end
     llmEnabledBots[botGuid] = nil
     RpcEmit("bot.event.session_reset", { botGuid = botGuid })
-end
-
--- Safety net: every few seconds re-assert the mute for every enabled bot, so a
--- ResetStrategies (login, battleground, group changes) is never left unnoticed
--- until the next chat/ambient event. Cheap: a HasStrategy check per bot.
-local MUTE_REASSERT_MS = 10000
-if CreateLuaEvent then
-    pcall(CreateLuaEvent, function()
-        for botGuid in pairs(llmEnabledBots) do
-            local b = resolveBot(botGuid)
-            if b then
-                setNativeChat(b, true)
-            end
-        end
-    end, MUTE_REASSERT_MS, 0)
 end
 
 --------------------------------------------------------------------------
@@ -252,6 +226,25 @@ RegisterPlayerEvent(19, function(event, player, msg, Type, lang, receiver)
 
     print(string.format("[LlmBridgeBot] whisper from %s to LLM bot %s -> gateway", player:GetName(), receiver:GetName()))
     RpcEmit("bot.event.chat", { botGuid = botGuid, from = player:GetName(), text = msg })
+end)
+
+-- PLAYER_EVENT_ON_CHAT = 18 (say / yell), signature: (event, player, msg, Type, lang).
+-- The gateway does not need these lines, but playerbots would answer a player's
+-- /say with a preset line from the player's own bots (those in the player's group),
+-- so mute the LLM bots in that group first. Never blocks the message.
+RegisterPlayerEvent(18, function(event, player, msg, Type, lang)
+    if not player or isPlayerbot(player) then
+        return
+    end
+    local group = player:GetGroup()
+    if not group then
+        return
+    end
+    for _, member in ipairs(group:GetMembers()) do
+        if llmEnabledBots[member:GetGUIDLow()] then
+            setNativeChat(member, true)
+        end
+    end
 end)
 
 -- Every delivery attempt is both printed to the worldserver log AND reported

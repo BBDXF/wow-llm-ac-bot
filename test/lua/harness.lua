@@ -30,8 +30,6 @@ function RpcRegisterNotification(method, fn) notifications[method] = fn end
 function RpcRegisterHandler(method, fn) handlers[method] = fn end
 function RegisterPlayerEvent(id, fn) playerHooks[id] = fn end
 function RegisterGroupEvent(id, fn) groupHooks[id] = fn end
-luaEvents = {}
-function CreateLuaEvent(fn, delay, repeats) luaEvents[#luaEvents + 1] = { fn = fn, delay = delay, repeats = repeats } end
 
 local playersByGuid = {}
 local function newPlayer(guid, name, opts)
@@ -90,6 +88,7 @@ local group = {
 }
 function group.GetMembers_() end
 bot.GetGroup = function() return group end
+human.GetGroup = function() return group end
 
 -- ---- load the real script ---------------------------------------------
 local chunk, err = loadfile("lua_scripts/llm_bridge_bot.lua")
@@ -119,16 +118,9 @@ groupHooks[1](1, group, bot:GetGUIDLow())
 check(lastEmit("bot.event.session_reset") ~= nil, "joining a group resets the bot's session")
 check(ai.strategies["llm-nochat"] == true, "joining a group adds the llm-nochat strategy (native preset chat replies off)")
 ai.strategies = {} -- playerbots ResetStrategies wipes strategies
-local oneShot, periodic
-for _, e in ipairs(luaEvents) do
-    if e.repeats == 1 then oneShot = e elseif e.repeats == 0 then periodic = e end
-end
-check(oneShot ~= nil and periodic ~= nil, "a delayed one-shot and a periodic re-assert were scheduled")
-oneShot.fn()
-check(ai.strategies["llm-nochat"] == true, "the delayed re-assert restores the strategy after playerbots reset it")
-ai.strategies = {}
-periodic.fn()
-check(ai.strategies["llm-nochat"] == true, "the periodic re-assert restores the strategy for every enabled bot")
+-- a player's /say (hook 18) mutes the LLM bots in their group before playerbots reacts to it
+playerHooks[18](18, human, "hello world", 0, 0)
+check(ai.strategies["llm-nochat"] == true, "a player's /say re-asserts the strategy for LLM bots in their group")
 ai.strategies = {}
 
 playerHooks[20](20, human, "Lyra are you there?", 0, 0, group)
