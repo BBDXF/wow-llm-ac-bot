@@ -90,7 +90,7 @@ func BuildPrompt(in PromptInput) string {
 	var b strings.Builder
 
 	if in.Profile == nil || in.Profile.Name == "" {
-		b.WriteString("You control the in-game chat of a World of Warcraft bot companion.\n\n")
+		b.WriteString("You control the in-game chat of a World of Warcraft (Wrath of the Lich King 3.3.5, Chinese client) bot companion.\n\n")
 	} else {
 		b.WriteString(BuildPersona(in.Profile).Block(in.Profile))
 		b.WriteString("\n\n")
