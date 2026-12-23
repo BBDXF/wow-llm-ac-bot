@@ -40,11 +40,8 @@ func TestParseH3LinksDropsWidgets(t *testing.T) {
 }
 
 func TestWithWowContextAndEngines(t *testing.T) {
-	if got := withWowContext("治疗石"); got != "治疗石 魔兽世界" {
-		t.Fatal(got)
-	}
-	if got := withWowContext("WotLK 治疗石"); got != "WotLK 治疗石" {
-		t.Fatal(got)
+	if isWowQuery("今天天气") || !isWowQuery("治疗石 魔兽世界") || !isWowQuery("WotLK 治疗石") {
+		t.Fatal("isWowQuery misclassified")
 	}
 	names := func(l []engine) (o []string) {
 		for _, e := range l {

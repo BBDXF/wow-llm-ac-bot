@@ -130,17 +130,10 @@ func engines(q string, enabled []string) []engine {
 
 var wowTerms = []string{"魔兽", "wow", "warcraft", "巫妖王", "wotlk", "艾泽拉斯", "暗影国度", "plus"}
 
-// withWowContext appends "魔兽世界" to queries that do not mention the game:
-// general Chinese engines otherwise read "治疗石" as medicine.
-func withWowContext(q string) string {
-	l := strings.ToLower(q)
-	for _, t := range wowTerms {
-		if strings.Contains(l, t) {
-			return q
-		}
-	}
-	return q + " 魔兽世界"
-}
+// isWowQuery reports whether the query itself mentions the game. Nothing is
+// appended to queries: the model decides whether a question is about WoW and
+// writes "魔兽世界" into the query when it is.
+func isWowQuery(q string) bool { return containsAny(strings.ToLower(q), wowTerms) }
 
 // lowQuality domains are demoted (not removed): content farms / UGC reposts.
 var jsRedirectRe = regexp.MustCompile(`(?i)(?:location\.replace\(\s*["\x27]|URL=["\x27]?)(https?://[^"\x27>\s)]+)`)
@@ -221,16 +214,14 @@ func (f *Fetcher) Search(ctx context.Context, query, domain string) (string, err
 	}
 	if domain = strings.TrimSpace(domain); domain != "" {
 		query += " site:" + domain
-	} else {
-		query = withWowContext(query)
 	}
 	engs := engines(query, f.Engines)
 	if len(engs) == 0 {
 		return "", fmt.Errorf("no search engines enabled")
 	}
-	// Unrestricted queries also get a site-restricted pass over the WotLK
+	// WoW queries also get a site-restricted pass over the WotLK
 	// item/spell database, which general engines rank poorly on their own.
-	if domain == "" {
+	if domain == "" && isWowQuery(query) {
 		for _, e := range engs {
 			if e.name == "so360" || e.name == "bing-cn" {
 				extra := engines(query+" site:"+wotlkDB, []string{e.name})
