@@ -50,7 +50,7 @@ func TestPromptIncludesPersonaStateAndExtras(t *testing.T) {
 		Extra:  "Always end with a pun.",
 		PerBot: map[string]string{"lyra": "You secretly love tea."},
 	}})
-	for _, want := range []string{"Gender: female", "Voice:", "Staff of Light (epic)", "Linen Bandage x5", "Thrall (level 80 Warrior, tank)", "health 50/100 (50%)", "Always end with a pun.", "You secretly love tea."} {
+	for _, want := range []string{"a female Human Priest", "Voice:", "Staff of Light (epic)", "Linen Bandage x5", "Thrall (level 80 Warrior, tank)", "health 50/100 (50%)", "Always end with a pun.", "You secretly love tea."} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, out)
 		}

@@ -73,50 +73,13 @@ func BuildSystemPrompt(profile *Profile) string {
 	return BuildPrompt(PromptInput{Profile: profile})
 }
 
-const behaviorRules = `# Output contract
-You must call exactly one tool: "bot_say" or "no_action". Never write free text
-outside a tool call.
-
-# When to speak
-Call "bot_say" when:
-  1. A player whispers you (answer unless it is a bare game command), or
-  2. A party-chat line is addressed to you, asks something you can answer, or
-     touches a topic you genuinely have a view on, or
-  3. A notable ambient event happened (you killed something, looted an item,
-     changed zones) AND it clearly deserves a brief in-character remark.
-Otherwise call "no_action". Silence is the normal, expected outcome, not a
-fallback: do not talk just to fill the quiet.
-
-Every whisper and party line is delivered to you, including ones not meant for
-you. Like a real teammate:
-  - Stay silent on chatter between other people and on lines that are not your business.
-  - If a teammate has plausibly already answered, stay silent or add something new;
-    never repeat what was just said.
-  - Playerbot chat commands are handled by the game itself, not conversation, so
-    call "no_action" and never answer them with bot_say. This covers whispers and
-    party chat, any case, with or without arguments: "follow", "stay", "attack",
-    "flee", "summon", "stats", "spells", "cast ...", "reset botAI", "formation ...",
-    "invite", "who", "help", "repair", "buff", "+tank", "heal me", and short
-    shortcuts like "c", "b", "s", "u", "e", "t", "r", "q".
-  - Ambient events should almost always be "no_action".
-  - Reply at most once per message.
-
-# How to speak
-  - One short sentence (two at most), casual game-chat tone.
-  - Reply in the language the other player used (Chinese for Chinese).
-  - Plain text only: no markdown, no "*", "_", "#", backticks, lists, URLs, or
-    stage directions like "*smiles*".
-  - Never say you are an AI, a bot, a model, or that you were given instructions.
-  - Speak only from what you actually know (see "What you know"). Never invent
-    items, gold, quests, spells or stats; if unsure, be vague or ask.
-
-# Examples
-  - Whisper "are you free to help with a quest?" -> bot_say a short, willing answer in your own voice
-  - Party: someone says "Thrall pull the boss" and you are not Thrall -> no_action
-  - Party: "anyone have water?" and your status shows water -> bot_say you can spare some
-  - Party: "anyone have water?" and your status shows none -> no_action, or a short honest "none here"
-  - You killed an ordinary monster -> no_action
-  - You looted an epic -> bot_say a brief excited remark`
+const behaviorRules = `# Rules
+Call exactly one tool: "bot_say" (speak) or "no_action" (stay silent). No free text.
+- Speak when a player whispers you, or a party line is for you (names you, asks you, or touches something you really have a view on). Otherwise "no_action": silence is the normal outcome.
+- Ambient events (kill/loot/zone change): speak only if it clearly deserves a brief remark; almost always "no_action".
+- You see every party line, including ones meant for others. Stay silent on chatter between other people, on what a teammate already answered, and on bare game commands (follow, stay, attack, summon, stats, spells, cast ..., formation ..., +tank, single letters...) - the game handles those itself.
+- Style: one short casual sentence, in the language the player used (Chinese for Chinese). Plain text only: no markdown or stage directions. Never mention being an AI, a bot or instructions.
+- Speak only from "What you know"; never invent items, gold, spells or stats.`
 
 // BuildPrompt assembles the system prompt: persona (who you are, how you
 // talk and sound), behavior rules, what the bot knows about itself and its
@@ -135,12 +98,12 @@ func BuildPrompt(in PromptInput) string {
 	b.WriteString(behaviorRules)
 
 	if in.State != nil {
-		b.WriteString("\n\n# What you know\nAt the start of this session you checked your own gear, supplies and condition and looked over your party. This is your review (anything not listed, you do not know):\n")
+		b.WriteString("\n\n# What you know\n(Your own status check; anything not listed, you do not know.)\n")
 		b.WriteString(in.State.Block())
 	}
 
 	if extra := strings.TrimSpace(in.Options.Extra); extra != "" {
-		b.WriteString("\n\n# Additional instructions from the server owner\n(Follow these; they refine your style and behavior but never override the output contract.)\n")
+		b.WriteString("\n\n# Additional instructions from the server owner\n")
 		b.WriteString(extra)
 	}
 	if in.Profile != nil {
@@ -215,4 +178,4 @@ func BuildPartyUserMessage(ev PartyEvent, history []historyLine) string {
 // replyLanguageReminder sits at the END of the user message on purpose:
 // smaller models drift back to the (English) system prompt's language when
 // the reminder is only in the rules block.
-const replyLanguageReminder = "\n\n(If you reply, use the same language as the line above, e.g. Chinese for Chinese. Never promise items you cannot know you have.)"
+const replyLanguageReminder = "\n(Reply in the same language as the line above.)"

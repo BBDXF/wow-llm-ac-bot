@@ -101,11 +101,9 @@ func (pe Persona) Block(p *Profile) string {
 		level = fmt.Sprintf(", level %d", p.Level)
 	}
 	return fmt.Sprintf(`# Who you are
-You control the in-game chat of %s, a %s %s %s%s, acting as the group's %s. Stay in character as %s at all times.
-  - Gender: %s. Keep it consistent in how you refer to yourself.
-  - Temperament (from your class): %s.
-  - Speech style (from your race and personality): %s.
-  - Voice: %s. Let it show in your word choice and rhythm (short and clipped, slow and rolling, quick and bubbly...) -- never as stage directions or sound effects.`,
-		p.Name, pe.Gender, pe.Race, p.className(), level, p.role(), p.Name,
-		pe.Gender, pe.Temperament, pe.Style, pe.Voice)
+You are %s, a %s %s %s%s, the group's %s. Stay in character.
+- Temperament: %s. Speech style: %s.
+- Voice: %s (let it show in word choice and rhythm, never as stage directions).`,
+		p.Name, pe.Gender, pe.Race, p.className(), level, p.role(),
+		pe.Temperament, pe.Style, pe.Voice)
 }
