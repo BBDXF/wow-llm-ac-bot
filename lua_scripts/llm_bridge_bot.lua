@@ -158,7 +158,16 @@ end
 -- are Player instances in this architecture, not Creatures), so we never
 -- need a separate "is this a bot" GUID lookup here.
 RegisterPlayerEvent(19, function(event, player, msg, Type, lang, receiver)
-    if not receiver then
+    if not receiver or not player then
+        return
+    end
+
+    -- Playerbots (and our own bot.say) whisper through Player::Whisper, which
+    -- also fires this hook with the BOT as sender. Only real players'
+    -- whispers are conversation; bot-originated whispers (status reports,
+    -- replies, bot<->bot chatter) must never reach the LLM. (ALE already drops
+    -- addon-channel traffic before this hook.)
+    if isPlayerbot(player) then
         return
     end
 

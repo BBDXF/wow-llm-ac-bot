@@ -121,6 +121,11 @@ playerHooks[19](19, human, "hi there", 0, 0, bot)
 ev = lastEmit("bot.event.chat")
 check(ev ~= nil and ev.botGuid == 101 and ev.text == "hi there", "whisper forwarded as bot.event.chat")
 
+-- a whisper whose SENDER is a playerbot (playerbots status/reply text) is not forwarded
+local before = #emitted
+playerHooks[19](19, bot, "I am ready", 0, 0, bot)
+check(#emitted == before, "whispers sent BY a playerbot are never forwarded to the gateway")
+
 -- ---- bot.say delivery ---------------------------------------------------
 notifications["bot.say"]({ botGuid = 101, text = "on my way", channel = "party" })
 check(ai.partyCalls[1] == "on my way", "bot.say channel=party calls SayToParty")
