@@ -3,7 +3,7 @@ package agent
 import "testing"
 
 func TestIsPlayerbotCommand(t *testing.T) {
-	cmds := []string{"follow", "Follow", "co +tank", "nc -dps,+heal", "rti skull", "stats", "e [item]", "t", "  stay  ", "follow\\\\attack", "wait for attack", "help me", "autogear bis"}
+	cmds := []string{"follow", "Follow", "co +tank", "nc -dps,+heal", "rti skull", "stats", "e [item]", "t", "  stay  ", "follow\\\\attack", "wait for attack time 5", "help me", "autogear bis"}
 	for _, c := range cmds {
 		if !IsPlayerbotCommand(c, nil) {
 			t.Errorf("%q should be a command", c)
