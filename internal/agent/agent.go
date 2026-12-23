@@ -70,6 +70,7 @@ type PartyEvent struct {
 const (
 	channelWhisper = "whisper"
 	channelParty   = "party"
+	channelSay     = "say" // ordinary /say, used for self-initiated ambient remarks
 )
 
 var botSayTool = llm.Tool{
@@ -242,7 +243,7 @@ func (a *Agent) HandleAmbientEvent(params json.RawMessage) {
 
 	ctx = llm.WithPriority(ctx, llm.PriorityAmbient)
 	userMessage := BuildAmbientUserMessage(ev)
-	if err := a.decide(ctx, ev.BotGuid, userMessage, userMessage, channelWhisper, nil, true); err != nil {
+	if err := a.decide(ctx, ev.BotGuid, userMessage, userMessage, channelSay, nil, true); err != nil {
 		log.Printf("agent: handling ambient event for bot %d failed: %v", ev.BotGuid, err)
 	}
 }
@@ -373,7 +374,7 @@ func (a *Agent) DecideChat(ctx context.Context, ev ChatEvent) error {
 // skipping the probability gate (tests that want to exercise the gate
 // itself should go through HandleAmbientEvent instead).
 func (a *Agent) DecideAmbient(ctx context.Context, ev AmbientEvent) error {
-	return a.decide(ctx, ev.BotGuid, BuildAmbientUserMessage(ev), BuildAmbientUserMessage(ev), channelWhisper, nil, true)
+	return a.decide(ctx, ev.BotGuid, BuildAmbientUserMessage(ev), BuildAmbientUserMessage(ev), channelSay, nil, true)
 }
 
 // decide runs one decision and records any failure on the dashboard's event

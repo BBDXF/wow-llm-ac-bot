@@ -31,7 +31,7 @@
     delivery: 'reply',
   };
 
-  const CHANNEL_LABEL = { whisper: '悄悄话', party: '队伍', ambient: '环境' };
+  const CHANNEL_LABEL = { whisper: '悄悄话', party: '队伍', say: '普通说话', ambient: '环境' };
 
   const CLASS_NAMES = {
     1: '战士', 2: '圣骑士', 3: '猎人', 4: '潜行者', 5: '牧师',

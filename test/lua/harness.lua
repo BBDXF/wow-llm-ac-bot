@@ -62,8 +62,9 @@ local function newPlayer(guid, name, opts)
     return p
 end
 
-local ai = { partyCalls = {}, whisperCalls = {}, inGroup = true, whisperOk = true }
+local ai = { sayCalls = {}, partyCalls = {}, whisperCalls = {}, inGroup = true, whisperOk = true }
 local function botAIFor() return {
+    Say = function(_, text) ai.sayCalls[#ai.sayCalls + 1] = text; return true end,
     SayToParty = function(_, text) ai.partyCalls[#ai.partyCalls + 1] = text; return ai.inGroup end,
     Whisper = function(_, text, to) ai.whisperCalls[#ai.whisperCalls + 1] = { text, to }; return ai.whisperOk end,
 } end
@@ -131,6 +132,9 @@ notifications["bot.say"]({ botGuid = 101, text = "on my way", channel = "party" 
 check(ai.partyCalls[1] == "on my way", "bot.say channel=party calls SayToParty")
 local res = lastEmit("bot.say_result")
 check(res and res.ok == true and res.channel == "party", "successful party delivery is reported ok")
+
+notifications["bot.say"]({ botGuid = 101, text = "nice kill", channel = "say" })
+check(ai.sayCalls[1] == "nice kill" and #ai.whisperCalls == 0, "bot.say channel=say uses ordinary Say, never a whisper")
 
 notifications["bot.say"]({ botGuid = 101, text = "hello back", channel = "whisper" })
 check(ai.whisperCalls[1] and ai.whisperCalls[1][2] == "Andy", "bot.say channel=whisper whispers the last whisperer")

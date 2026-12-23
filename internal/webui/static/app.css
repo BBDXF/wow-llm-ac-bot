@@ -469,6 +469,7 @@ select.input { cursor: pointer; }
 }
 .badge-whisper { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 40%, transparent); }
 .badge-party   { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, transparent); }
+.badge-say     { color: var(--gold, #d4af37); border-color: color-mix(in srgb, var(--gold, #d4af37) 40%, transparent); }
 .badge-ambient { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 40%, transparent); }
 .badge-trade   { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
 

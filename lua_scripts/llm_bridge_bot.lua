@@ -26,7 +26,7 @@
                      -- bot joined/left a group: gateway drops its party-chat transcript
       gateway -> AC  RpcRegisterNotification("bot.say", {botGuid, text, channel})
                      -- the agent decided to reply; channel is "whisper" (default,
-                     -- back to the last whisperer) or "party"
+                     -- back to the last whisperer), "party", or "say" (ambient)
       gateway -> AC  RpcRegisterHandler("bot.query.profile", {botGuid})
                      -- returns {class, race, name, isTank, isHealer, isDps}
       gateway -> AC  RpcRegisterHandler("bot.query.state", {botGuid})
@@ -224,6 +224,14 @@ local function deliverSay(botGuid, channel, text)
             return true, "SayToParty ok (as " .. bot:GetName() .. ")"
         end
         return false, "SayToParty returned false: bot " .. bot:GetName() .. " is not in a group"
+    end
+
+    if channel == "say" then
+        -- Ordinary /say: used for ambient remarks (kill/loot/zone), never a whisper.
+        if botAI:Say(text) then
+            return true, "Say ok (as " .. bot:GetName() .. ")"
+        end
+        return false, "Say returned false (bot " .. bot:GetName() .. " could not speak)"
     end
 
     local receiverName = lastWhisperFrom[botGuid]
