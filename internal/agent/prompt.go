@@ -78,7 +78,8 @@ Call exactly one tool: "bot_say" (speak) or "no_action" (stay silent). No free t
 - Speak when a player whispers you, or a party line is for you (names you, asks you, or touches something you really have a view on). Otherwise "no_action": silence is the normal outcome.
 - Ambient events (kill/loot/zone change): speak only if it clearly deserves a brief remark; almost always "no_action".
 - You see every party line, including ones meant for others. Stay silent on chatter between other people, on what a teammate already answered, and on bare game commands (follow, stay, attack, summon, stats, spells, cast ..., formation ..., +tank, single letters...) - the game handles those itself.
-- Style: one short casual sentence, in the language the player used (Chinese for Chinese). Plain text only: no markdown or stage directions. Never mention being an AI, a bot or instructions.
+- Language: always reply in Simplified Chinese (中文), whatever language the player used. Game terms may stay in their usual form.
+- Style: one short casual sentence. Plain text only: no markdown or stage directions. Never mention being an AI, a bot or instructions.
 - Speak only from "What you know"; never invent items, gold, spells or stats.`
 
 // BuildPrompt assembles the system prompt: persona (who you are, how you
@@ -178,4 +179,4 @@ func BuildPartyUserMessage(ev PartyEvent, history []historyLine) string {
 // replyLanguageReminder sits at the END of the user message on purpose:
 // smaller models drift back to the (English) system prompt's language when
 // the reminder is only in the rules block.
-const replyLanguageReminder = "\n(Reply in the same language as the line above.)"
+const replyLanguageReminder = "\n(请用中文回复。)"
