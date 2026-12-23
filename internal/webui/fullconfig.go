@@ -101,6 +101,10 @@ func looksLikeSecretKey(k string) bool {
 	if strings.HasSuffix(k, "_env") {
 		return false
 	}
+	// Counts such as context_tokens / max_tokens are not secrets.
+	if strings.HasSuffix(k, "_tokens") {
+		return false
+	}
 	return secretKeyRe.MatchString(k)
 }
 

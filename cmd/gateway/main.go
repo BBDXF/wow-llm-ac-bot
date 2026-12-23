@@ -119,7 +119,9 @@ func main() {
 	ag.HistoryLines = cfg.Bot.PartyHistoryLines
 	ag.RequireCJK = cfg.Bot.RequireCJK
 	if cfg.Bot.WebFetch {
-		ag.Fetch = webfetch.New().Get
+		wf := webfetch.New()
+		ag.Fetch = wf.Get
+		ag.Search = wf.Search
 	}
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 

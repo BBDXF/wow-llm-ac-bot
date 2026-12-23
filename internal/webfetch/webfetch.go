@@ -78,6 +78,18 @@ func blockInternal(network, address string, _ syscall.RawConn) error {
 
 // Get fetches rawURL and returns its readable text, truncated.
 func (f *Fetcher) Get(ctx context.Context, rawURL string) (string, error) {
+	text, err := f.raw(ctx, rawURL)
+	if err != nil {
+		return "", err
+	}
+	if strings.Contains(strings.ToLower(text[:min(len(text), 1024)]), "<html") || strings.Contains(text, "</div>") {
+		text = htmlToText(text)
+	}
+	return truncate(collapse(text), MaxRunes), nil
+}
+
+// raw returns the response body as text, without any HTML processing.
+func (f *Fetcher) raw(ctx context.Context, rawURL string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return "", fmt.Errorf("bad URL: %w", err)
@@ -104,11 +116,7 @@ func (f *Fetcher) Get(ctx context.Context, rawURL string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text := string(body)
-	if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "html") || strings.Contains(strings.ToLower(text[:min(len(text), 512)]), "<html") {
-		text = htmlToText(text)
-	}
-	return truncate(collapse(text), MaxRunes), nil
+	return decode(body, resp.Header.Get("Content-Type")), nil
 }
 
 var (
@@ -138,3 +146,7 @@ func truncate(s string, n int) string {
 	}
 	return string(r[:n]) + " …(truncated)"
 }
+
+// decode: pages are assumed UTF-8 (true for wowhead, bing, duckduckgo...).
+// GBK-only sites would need golang.org/x/text; not worth a new dependency yet.
+func decode(body []byte, _ string) string { return string(body) }

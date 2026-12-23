@@ -57,6 +57,7 @@ func TestResearchIsCappedAndFailuresReachTheModel(t *testing.T) {
 		t.Fatalf("expected %d model calls, got %d", maxResearch+1, len(l.msgs))
 	}
 	last := l.tools[len(l.tools)-1]
+	_ = last
 	for _, n := range last {
 		if n == "http_get" {
 			t.Fatal("the final round must withhold http_get")
