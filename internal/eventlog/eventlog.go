@@ -33,6 +33,7 @@ const (
 	KindDelivery     Kind = "delivery"
 	KindCooldownSkip Kind = "cooldown_skip" // ambient remark suppressed by the per-bot cooldown
 	KindFiltered     Kind = "filtered"      // player line kept away from the model (see agent/filter.go)
+	KindWebFetch     Kind = "web_fetch"     // the model ran http_get (Text=URL; Error if it failed)
 	KindError        Kind = "error"         // a decision failed (LLM/RPC error, queue shed, ...)
 )
 

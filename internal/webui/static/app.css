@@ -624,6 +624,53 @@ select.input { cursor: pointer; }
   tab-size: 4;
 }
 
+/* 常显摘要行：→ 工具 · 耗时 · 提示词 token 估算 */
+.trace-summary {
+  margin-top: 6px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+.trace-sep { opacity: 0.55; }
+.trace-fail { color: var(--red); }
+
+/* 展开区顶部的一句话提示 */
+.trace-hint {
+  padding: 7px 12px;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+/* 「模型的选择」块 */
+.trace-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  background: var(--panel-2);
+}
+.trace-choice-kind { font-size: 12.5px; font-weight: 650; color: var(--text); }
+.trace-choice-fail { color: var(--red); }
+.trace-choice-text {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.trace-choice-err {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--red);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* ---------- 决策记录列表 ---------- */
 
 #decList { max-width: 940px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
@@ -780,6 +827,100 @@ select.input { cursor: pointer; }
 .settings-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .settings-actions .hint { margin: 0; font-size: 12px; color: var(--text-faint); }
 
+/* ---------- 完整配置（只读） ---------- */
+
+.fullcfg {
+  max-width: 640px;
+  margin: 30px auto 0;
+  border-top: 1px solid var(--border-soft);
+  padding-top: 22px;
+}
+
+.fullcfg-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+
+.fullcfg-head .note {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-faint);
+}
+
+.fullcfg-body {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cfgsec {
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.cfgsec-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--panel-2);
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.cfgsec-name {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.cfgsec-label { font-size: 12px; color: var(--text-faint); }
+
+.cfgrow {
+  display: grid;
+  grid-template-columns: minmax(170px, 230px) 1fr;
+  gap: 2px 16px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.cfgrow:last-child { border-bottom: 0; }
+
+.cfgrow-key { min-width: 0; }
+.cfgrow-key code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-dim);
+  word-break: break-all;
+}
+
+.cfgrow-hint {
+  display: block;
+  margin-top: 1px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-faint);
+}
+
+.cfgrow-val {
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text);
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.cfgrow-json {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.cfgrow-val.val-set { color: var(--green); }
+.cfgrow-val.val-unset { color: var(--text-faint); }
+
 /* ---------- 空状态 ---------- */
 
 .empty {
@@ -816,6 +957,7 @@ select.input { cursor: pointer; }
   .input-search { width: 100%; flex-basis: 100%; }
   .ev { max-width: 100%; }
   .toolbar-count { margin-left: 0; flex-basis: 100%; }
+  .cfgrow { grid-template-columns: 1fr; gap: 2px; }
 }
 
 [hidden] { display: none !important; }

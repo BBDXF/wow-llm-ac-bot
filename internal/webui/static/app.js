@@ -283,12 +283,16 @@
     for (const e of list) {
       if (!e || typeof e.id !== 'number') continue;
       // 决策关联：同一 botGuid 上，紧随其后的 bot_say / no_action / error
-      // 挂上最近一条 decision。
+      // 挂上最近一条 decision。一条 decision 恰好对应一个结果事件，消费掉，
+      // 避免旧 decision 被后来的无关事件再次挂上。
       if (e.kind === 'decision') {
         pendingDecision.set(String(e.botGuid), e);
       } else if (e.kind === 'bot_say' || e.kind === 'no_action' || e.kind === 'error') {
         const d = pendingDecision.get(String(e.botGuid));
-        if (d) e._decision = d;
+        if (d) {
+          e._decision = d;
+          pendingDecision.delete(String(e.botGuid));
+        }
       }
       if (e.botGuid) {
         seenBots.set(String(e.botGuid), e.botName || seenBots.get(String(e.botGuid)) || '');
@@ -465,25 +469,51 @@
     return el('div', 'bubble', text);
   }
 
-  // 给 bot_say / no_action / error 行挂「决策详情」展开区
+  // 给 bot_say / no_action / error 行挂决策 trace：
+  //   · 常显一行摘要：→ 工具 · 耗时 · 提示词 token 估算
+  //   · 「模型看到了什么」展开区：人设与规则 / 消息上下文 / 模型的选择
   function addTrace(row, e) {
     const d = e._decision;
     if (!d) return;
-    const trace = buildTrace(d);
+    row.append(traceSummary(d));
+    const trace = buildTrace(d, e);
     trace.hidden = true;
-    const btn = el('button', 'trace-toggle', '决策详情');
+    const btn = el('button', 'trace-toggle', '模型看到了什么');
     btn.type = 'button';
     btn.setAttribute('aria-expanded', 'false');
     btn.addEventListener('click', () => {
       trace.hidden = !trace.hidden;
       btn.setAttribute('aria-expanded', String(!trace.hidden));
-      btn.textContent = trace.hidden ? '决策详情' : '收起决策详情';
+      btn.textContent = trace.hidden ? '模型看到了什么' : '收起';
     });
     row.append(btn, trace);
   }
 
-  function buildTrace(d) {
+  // token 粗算：中文约一字一 token、英文约四字符一 token，取 chars/3。
+  function estPromptTokens(d) {
+    return Math.round(((d.systemPrompt || '').length + (d.userMessage || '').length) / 3);
+  }
+
+  function traceSummary(d) {
+    const line = el('div', 'trace-summary');
+    line.append(el('span', null, '→ ' + (d.tool || (d.error ? '失败' : 'reply'))));
+    const lat = fmtLatency(d.latencyMs);
+    if (lat) line.append(el('span', 'trace-sep', '·'), el('span', null, lat));
+    const n = estPromptTokens(d);
+    if (n > 0) line.append(el('span', 'trace-sep', '·'), el('span', null, '提示词约 ' + n + ' token'));
+    // 开头已是「失败」时不再重复标记。
+    if (d.error && d.tool) line.append(el('span', 'trace-sep', '·'), el('span', 'trace-fail', '失败'));
+    return line;
+  }
+
+  const TRACE_TITLE_SYSTEM = '人设与规则（system prompt）';
+  const TRACE_TITLE_USER = '这条消息的上下文（user message，含队伍历史/触发内容）';
+  const TRACE_TITLE_CHOICE = '模型的选择（说话 / 保持沉默 / 失败原因）';
+
+  function buildTrace(d, e) {
     const t = el('div', 'trace');
+    t.append(el('div', 'trace-hint', '回复奇怪、沉默或报错时，看模型实际收到了什么。'));
+
     const meta = el('div', 'trace-meta');
     meta.append(el('span', 'trace-tool', d.tool || 'reply'));
     const lat = fmtLatency(d.latencyMs);
@@ -491,11 +521,37 @@
     meta.append(el('span', 'trace-id', '#' + d.id));
     t.append(meta);
 
-    const sp = traceBlock('System Prompt', d.systemPrompt);
+    const sp = traceBlock(TRACE_TITLE_SYSTEM, d.systemPrompt);
     if (sp) t.append(sp);
-    const um = traceBlock('User Message', d.userMessage);
+    const um = traceBlock(TRACE_TITLE_USER, d.userMessage);
     if (um) t.append(um);
+    t.append(buildChoiceBlock(d, e.kind, e.text, e.error));
     return t;
+  }
+
+  // 「模型的选择」块：kind 是结果行的种类（error / bot_say / no_action），
+  // 失败原因优先取结果行上的 error，其次 decision 自带的。
+  function buildChoiceBlock(d, kind, text, errText) {
+    const b = el('div', 'trace-block');
+    const head = el('div', 'trace-block-head');
+    head.append(el('span', null, TRACE_TITLE_CHOICE));
+    b.append(head);
+    const body = el('div', 'trace-choice');
+    if (kind === 'error') {
+      body.append(el('span', 'trace-choice-kind trace-choice-fail', '失败'));
+      body.append(el('span', 'trace-choice-err', errText || d.error || '（无错误信息）'));
+    } else if (kind === 'no_action') {
+      body.append(el('span', 'trace-choice-kind', '保持沉默（no_action）'));
+    } else if (kind === 'bot_say') {
+      body.append(el('span', 'trace-choice-kind', '说话（bot_say）'));
+      if (text) body.append(el('span', 'trace-choice-text', text));
+    } else {
+      // 只有 decision、还没有结果行（或未知 kind）：按 decision 自身展示。
+      body.append(el('span', 'trace-choice-kind', d.error ? '失败' : (d.tool || '—')));
+      if (d.error) body.append(el('span', 'trace-choice-err', d.error));
+    }
+    b.append(body);
+    return b;
   }
 
   function traceBlock(title, text) {
@@ -643,10 +699,12 @@
     const body = el('div', 'dec-body');
     body.hidden = true;
     if (e.error) body.append(el('div', 'dec-error', e.error));
-    const sp = traceBlock('System Prompt', e.systemPrompt);
+    const sp = traceBlock(TRACE_TITLE_SYSTEM, e.systemPrompt);
     if (sp) body.append(sp);
-    const um = traceBlock('User Message', e.userMessage);
+    const um = traceBlock(TRACE_TITLE_USER, e.userMessage);
     if (um) body.append(um);
+    const kind = e.error ? 'error' : (e.tool === 'no_action' ? 'no_action' : 'bot_say');
+    body.append(buildChoiceBlock(e, kind, '', e.error));
     if (!sp && !um && !e.error) {
       body.append(el('div', 'dec-error', '（这条 decision 没有携带 prompt 内容）'));
     }
@@ -931,6 +989,7 @@
         });
         if (res.ok) {
           fillConfigForm(await res.json());
+          loadFullConfig();
           showCfgAlert('alert-green', '已保存',
             '已写入 config.yaml，需要重启 gateway 才会生效（docker compose restart / systemctl restart wow-llm-gateway）。');
         } else {
@@ -944,6 +1003,126 @@
         btn.textContent = '保存';
       }
     });
+  }
+
+  // ---------- 完整配置（只读） ----------
+
+  // GET /api/config/full 返回打码后的完整配置；这里按展示顺序分组渲染，
+  // 每个键配一句中文提示（认得的键才有）。
+  const CFG_SECTIONS = [
+    ['llm', '模型接口'],
+    ['bot', 'Bot 行为'],
+    ['prompt', '提示词'],
+    ['soap', 'SOAP 游戏内服务'],
+    ['database', '游戏数据库'],
+    ['web_search', 'Web 搜索'],
+    ['webui', '本控制台'],
+    ['bridge', 'Bridge（游戏连接）'],
+    ['mcp', 'MCP 工具服务'],
+  ];
+
+  const CFG_HINTS = {
+    'llm.base_url': 'OpenAI 兼容的 Chat Completions 接口地址',
+    'llm.model': '模型名，需与 base_url 对应的服务商匹配（上方表单可改）',
+    'llm.api_key_env': 'API key 所在的环境变量名',
+    'llm.api_key': '是否已设置：key 从该环境变量读取，不回显内容',
+    'llm.enable_thinking': "模型的思考/推理模式（关着更快更省）",
+    'llm.insecure_skip_verify': '跳过 TLS 证书校验（自签名证书用）',
+    'llm.max_concurrency': '同时进行的模型请求上限，超出的排队等待',
+    'llm.queue_size': '等待队列的长度上限',
+    'llm.max_retries': '429 / 5xx 时的重试次数',
+    'llm.context_tokens': '模型上下文窗口大小，0 = 启动时自动检测',
+    'llm.extra_body': '合并进每次模型请求的额外字段',
+    'bot.reply_min_cooldown_seconds': '同一 bot 两次回复之间的最小冷却秒数（上方表单可改）',
+    'bot.ambient_reply_probability': '环境事件（击杀/拾取等）触发 bot 插话的概率 0–1（上方表单可改）',
+    'bot.party_history_lines': '随消息提供给模型的队伍聊天历史行数',
+    'bot.require_cjk': '只响应中文开头的玩家悄悄话',
+    'bot.state_refresh_seconds': 'bot 自身状态（装备/背包等）的刷新间隔秒数，0 = 每会话一次',
+    'bot.context_reset_ratio': 'prompt 估算超过上下文窗口的该比例时重置会话',
+    'prompt.extra': '追加到每个 bot 的 system prompt 末尾（上方表单可改）',
+    'prompt.extra_file': '追加内容的文本文件路径，启动时读一次',
+    'prompt.bots': '单个角色的额外提示词（角色名 → 文本）',
+    'soap.enabled': 'SOAP 功能开关（worldserver.conf 也需开启）',
+    'soap.url': 'worldserver 的 SOAP 地址',
+    'soap.username': 'SOAP 账号名',
+    'soap.password_env': '密码所在的环境变量名',
+    'soap.password': '是否已设置：密码从该环境变量读取',
+    'database.dsn': '只读 MySQL 连接串（密码已打码为 ***）',
+    'web_search.api_key_env': 'Tavily API key 所在的环境变量名',
+    'web_search.api_key': '是否已设置；未设置时 web_search 工具不会注册',
+    'webui.enabled': '本控制台的开关',
+    'webui.listen': '控制台监听地址',
+    'webui.username': 'Basic Auth 用户名',
+    'webui.password_env': '密码所在的环境变量名',
+    'webui.password': '是否已设置：密码从该环境变量读取',
+    'webui.event_log_capacity': '事件环形缓冲的条数上限（仅内存，不持久化）',
+    'bridge.listen': 'bridge WebSocket 监听地址',
+    'bridge.path': 'bridge 的连接路径',
+    'mcp.listen': 'MCP 服务监听地址',
+    'mcp.path': 'MCP 服务路径',
+  };
+
+  function cfgValueNode(v) {
+    if (v === null || v === undefined) return el('div', 'cfgrow-val', '—');
+    if (typeof v === 'boolean') return el('div', 'cfgrow-val', v ? '是' : '否');
+    if (typeof v === 'object') {
+      if (Object.keys(v).length === 0) return el('div', 'cfgrow-val', '—');
+      return el('pre', 'cfgrow-val cfgrow-json', JSON.stringify(v, null, 2));
+    }
+    const s = String(v);
+    if (s === '') return el('div', 'cfgrow-val', '—');
+    // 后端 fullconfig.go 对密钥只回这两个词。
+    if (s === '已设置') return el('div', 'cfgrow-val val-set', s);
+    if (s === '未设置') return el('div', 'cfgrow-val val-unset', s);
+    return el('div', 'cfgrow-val', s);
+  }
+
+  function cfgRow(path, v) {
+    const row = el('div', 'cfgrow');
+    const keyCol = el('div', 'cfgrow-key');
+    keyCol.append(el('code', null, path));
+    const hint = CFG_HINTS[path];
+    if (hint) keyCol.append(el('span', 'cfgrow-hint', hint));
+    row.append(keyCol, cfgValueNode(v));
+    return row;
+  }
+
+  function renderFullConfig(data) {
+    const box = $('#fullCfgBody');
+    box.textContent = '';
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      box.append(el('p', 'hint', '返回的数据格式不认识。'));
+      return;
+    }
+    const known = CFG_SECTIONS.map((s) => s[0]).filter((k) => data[k] !== undefined);
+    const rest = Object.keys(data).filter((k) => !known.includes(k)).sort();
+    for (const key of known.concat(rest)) {
+      const sec = el('div', 'cfgsec');
+      const head = el('div', 'cfgsec-head');
+      head.append(el('span', 'cfgsec-name', key));
+      const label = (CFG_SECTIONS.find((s) => s[0] === key) || [])[1];
+      if (label) head.append(el('span', 'cfgsec-label', label));
+      sec.append(head);
+      const fields = data[key];
+      if (fields && typeof fields === 'object' && !Array.isArray(fields)) {
+        for (const fk of Object.keys(fields)) sec.append(cfgRow(key + '.' + fk, fields[fk]));
+      } else {
+        sec.append(cfgRow(key, fields));
+      }
+      box.append(sec);
+    }
+  }
+
+  async function loadFullConfig() {
+    const box = $('#fullCfgBody');
+    try {
+      const res = await fetch('/api/config/full');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      renderFullConfig(await res.json());
+    } catch (err) {
+      box.textContent = '';
+      box.append(el('p', 'hint', '读取失败：' + (err.message || err)));
+    }
   }
 
   // ---------- 视图切换 ----------
@@ -1005,6 +1184,7 @@
 
     showView('conversations');
     loadConfig();
+    loadFullConfig();
     pollBots();
     tick();
     setInterval(tick, POLL_MS);

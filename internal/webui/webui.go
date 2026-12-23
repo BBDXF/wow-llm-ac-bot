@@ -1,8 +1,9 @@
 // Package webui is a small, dependency-free dashboard for the gateway: a
 // "what is actually happening right now" view (recent chat/ambient events
-// and decisions, from internal/eventlog) plus a form that writes a few
-// settings back to config.yaml. Changes take effect only after the
-// gateway is restarted (the UI tells the user so) -- no live reload.
+// and decisions, from internal/eventlog), a form that writes a few settings
+// back to config.yaml, and a read-only view of the full effective config
+// with secrets masked (see fullconfig.go). Changes take effect only after
+// the gateway is restarted (the UI tells the user so) -- no live reload.
 //
 // Protected by HTTP Basic Auth; cmd/gateway generates a one-off password
 // when none is configured, so it is never unauthenticated.
@@ -90,6 +91,7 @@ func New(store *config.Store, log *eventlog.Log, b Bridge, username, password st
 	mux.HandleFunc("/api/events", s.handleEvents)
 	mux.HandleFunc("/api/bots", s.handleBots)
 	mux.HandleFunc("/api/config", s.handleConfig)
+	mux.HandleFunc("/api/config/full", s.handleConfigFull)
 	mux.HandleFunc("/api/logs", s.handleLogs)
 	mux.HandleFunc("/api/status", s.handleStatus)
 	s.mux = mux
@@ -198,6 +200,22 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 	}
+}
+
+// handleConfigFull: GET /api/config/full -- the full effective config as a
+// nested object with every secret masked (see fullconfig.go). Read-only:
+// the editable subset is what /api/config's HotFields covers.
+func (s *Server) handleConfigFull(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	m, err := fullConfig(s.store.Get())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, m)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

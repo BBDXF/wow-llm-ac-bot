@@ -126,6 +126,10 @@ type BotConfig struct {
 	// natively by the game and simply never reaches the LLM.
 	RequireCJK bool `yaml:"require_cjk"`
 
+	// WebFetch gives the model an http_get tool (any public site; internal
+	// addresses refused) for player-initiated whispers/party questions.
+	WebFetch bool `yaml:"web_fetch"`
+
 	// StateRefreshSeconds: how long a bot's self/party review (gear, bags,
 	// condition, teammates) is reused before being re-fetched. The first
 	// decision of a session always fetches. 0 = once per session.
@@ -211,7 +215,7 @@ func Default() Config {
 			QueueSize:      32,
 			MaxRetries:     2,
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, WebFetch: true, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
 		SOAP: SOAPConfig{
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",

@@ -41,6 +41,7 @@ import (
 	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/soap"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/webfetch"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/websearch"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/webui"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/worlddb"
@@ -117,6 +118,9 @@ func main() {
 	ag.ContextResetRatio = cfg.Bot.ContextResetRatio
 	ag.HistoryLines = cfg.Bot.PartyHistoryLines
 	ag.RequireCJK = cfg.Bot.RequireCJK
+	if cfg.Bot.WebFetch {
+		ag.Fetch = webfetch.New().Get
+	}
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 
 	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/

@@ -79,6 +79,10 @@ bot:
   # bare item links and English chatter are skipped here -- the game still
   # handles them natively. Set false if players chat in English.
   require_cjk: true
+  # Let the model look WoW facts up itself (tool "http_get": any public
+  # website; internal/LAN addresses are refused). Only for whispers and party
+  # questions, never for ambient remarks. Adds latency to those answers.
+  web_fetch: true
   # Minimum seconds between a bot's SELF-INITIATED remarks (ambient events).
   # Anything a player says to the bot is never rate-limited.
   reply_min_cooldown_seconds: 60
