@@ -163,6 +163,19 @@ local function enableBot(bot)
     llmEnabledBots[botGuid] = true
     botGuids[botGuid] = bot:GetGUID()
     setNativeChat(bot, true)
+    -- playerbots resets a bot's strategies a moment AFTER it gets a master
+    -- (UpdateAIGroupMaster -> ResetStrategies), wiping what we just set; set it
+    -- again once that has happened.
+    if CreateLuaEvent then
+        pcall(CreateLuaEvent, function()
+            if llmEnabledBots[botGuid] then
+                local b = resolveBot(botGuid)
+                if b then
+                    setNativeChat(b, true)
+                end
+            end
+        end, 3000, 1)
+    end
 end
 
 local function disableBot(botGuid)
@@ -172,6 +185,21 @@ local function disableBot(botGuid)
     end
     llmEnabledBots[botGuid] = nil
     RpcEmit("bot.event.session_reset", { botGuid = botGuid })
+end
+
+-- Safety net: every few seconds re-assert the mute for every enabled bot, so a
+-- ResetStrategies (login, battleground, group changes) is never left unnoticed
+-- until the next chat/ambient event. Cheap: a HasStrategy check per bot.
+local MUTE_REASSERT_MS = 10000
+if CreateLuaEvent then
+    pcall(CreateLuaEvent, function()
+        for botGuid in pairs(llmEnabledBots) do
+            local b = resolveBot(botGuid)
+            if b then
+                setNativeChat(b, true)
+            end
+        end
+    end, MUTE_REASSERT_MS, 0)
 end
 
 --------------------------------------------------------------------------
