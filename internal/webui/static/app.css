@@ -1010,3 +1010,6 @@ code.cmd { flex: 0 0 auto; min-width: 230px; max-width: 46%; font-family: ui-mon
 code.cmd:hover { text-decoration: underline; }
 code.cmd.copied { color: var(--text); }
 .cmddesc { font-size: 12.5px; color: var(--text-dim); }
+
+.nameIn { width: 220px; padding: 3px 8px; }
+.nameIn.changed { border-color: var(--accent); }

@@ -24,9 +24,9 @@ GM_PASSWORD="${WOW_GM_PASSWORD:-wowllm}"
 # set_conf KEY VALUE: rewrite "Playerbots.KEY = ..." in the playerbots config.
 set_conf() { sed -i -E "s|^Playerbots\.$1 = .*|Playerbots.$1 = $2|" etc/modules/playerbots.conf; }
 
-# The dashboard's "rebuild bots" button (Chinese names) drops a marker here and
-# asks worldserver to stop through the console FIFO; see the main loop below.
-export WOW_REBUILD_MARKER=/config/rebuild-bots
+# The dashboard's bot-rename page writes UPDATE statements here and asks
+# worldserver to stop through the console FIFO; see the main loop below.
+export WOW_RENAME_SQL=/config/rename-bots.sql
 export WOW_AC_CONSOLE=/tmp/ac-console
 
 # Random bots populate the world; keep the default small so problems are easy
@@ -51,8 +51,6 @@ else
   NATIVE_CHAT="off"
   for k in RandomBotTalk EnableBroadcasts RandomBotSuggestDungeons EnableGreet; do set_conf "$k" 0; done
 fi
-# Never start with the delete-all-bots switch on (it is only set during a rebuild).
-set_conf DeleteRandomBotAccounts 0
 # Mentioning an item in chat opens a trade window with the bot (playerbots default; made explicit).
 set_conf EnableAutoTradeOnItemMention "${WOW_AUTO_TRADE:-1}"
 
@@ -162,16 +160,25 @@ wait_mysql_gone() {
 }
 while true; do
   wait_ac
-  # Marker present and nobody asked the container to stop: rebuild the random
-  # bots. Run 1 deletes them (playerbots then stops the server itself), run 2
-  # starts normally and creates them again from the new name pool.
-  if [ -z "$stopping" ] && [ -f "$WOW_REBUILD_MARKER" ]; then
-    echo "[allinone] rebuilding random bots (marker $WOW_REBUILD_MARKER)"
-    rm -f "$WOW_REBUILD_MARKER"
+  # Rename file present and nobody asked the container to stop: apply it while
+  # only MySQL is running (worldserver caches character names at startup), then
+  # start everything again.
+  if [ -z "$stopping" ] && [ -s "$WOW_RENAME_SQL" ]; then
+    echo "[allinone] applying bot renames from $WOW_RENAME_SQL"
     wait_mysql_gone
-    set_conf DeleteRandomBotAccounts 1
-    start_ac; wait_ac
-    set_conf DeleteRandomBotAccounts 0
+    ./start-server.sh mysqld_only &>/tmp/mysqld-rename.log &
+    mysqld_pid=$!
+    for _ in $(seq 1 120); do [ -S /tmp/mysql_acore.sock ] && break; sleep 1; done
+    sleep 2
+    if ./libs/ld-linux-x86-64.so.2 --library-path ./libs ./mysql/bin/mysql --no-defaults \
+         --socket=/tmp/mysql_acore.sock -u root --default-character-set=utf8mb4 < "$WOW_RENAME_SQL"; then
+      echo "[allinone] bot renames applied"
+    else
+      echo "[allinone] WARNING: applying bot renames failed (see output above)" >&2
+    fi
+    mv -f "$WOW_RENAME_SQL" "$WOW_RENAME_SQL.done"
+    kill "$(pgrep -f 'mysql/bin/mysqld' | head -1)" 2>/dev/null
+    wait "$mysqld_pid" 2>/dev/null
     wait_mysql_gone
     [ -z "$stopping" ] || break
     start_ac

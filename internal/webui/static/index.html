@@ -98,12 +98,17 @@
         <h2 class="online-h">LLM Bot <span class="online-n" id="botsN"></span></h2>
         <div class="olist" id="botsGrid"></div>
         <div class="empty" id="botsEmpty" hidden></div>
-        <h2 class="online-h">随机 Bot 命名</h2>
+        <h2 class="online-h">随机 Bot 命名 <span class="online-n" id="namesN"></span></h2>
         <div class="olist">
-          <p class="hint" id="namesInfo">加载中…</p>
-          <p class="hint" id="namesSample"></p>
-          <p class="hint">新建的随机 bot 使用中文网名并带职业前缀(如「战士清风问剑」)。已存在的 bot 名字不会自动改:点下面的按钮会替换名字池,<b>删除全部随机 bot 并重建(等级、装备、进度全部清零,服务器重启约几分钟)</b>。</p>
-          <p class="hint"><button class="btn" id="namesRebuild" type="button" hidden>重建随机 Bot(中文名字)</button> <span id="namesMsg"></span></p>
+          <p class="hint">只改数据库里的角色名,不改游戏服务端代码。直接在下面改名字,或用按钮批量处理,再点「应用」:服务器会重启(约几分钟,玩家掉线),重启前改名。名字 2-12 个字,不能和其他角色重名。<b>在游戏里没实测过</b>,尤其是名字带分隔符符号时客户端是否正常显示。</p>
+          <p class="hint">分隔符
+            <select id="namesSep" class="input"><option>·</option><option>_</option><option>-</option><option>丶</option><option value="">(无)</option></select>
+            <button class="btn" id="namesPrefix" type="button">加职业前缀</button>
+            <button class="btn" id="namesRandom" type="button">换成随机中文网名(带前缀)</button>
+            <button class="btn btn-ghost" id="namesReset" type="button">还原</button>
+            <button class="btn" id="namesApply" type="button" hidden>应用并重启服务器</button>
+            <span id="namesMsg"></span></p>
+          <div id="namesList"></div>
         </div>
       </div>
     </div>

@@ -67,13 +67,11 @@ docker compose up -d        # 使用仓库根目录的 docker-compose.yml
   `WOW_LLM_WEBUI_PASSWORD` 覆盖)。在界面里改配置后 `docker compose restart`。
 - 首次启动经 worldserver 控制台建账号:`player1`–`player3`、`gm`(GM 3 级),密码 `wowllm`(`WOW_PLAYER_ACCOUNTS`/
   `WOW_ACCOUNT_PASSWORD`/`WOW_GM_ACCOUNT`/`WOW_GM_PASSWORD` 可改);随机 bot 数 `WOW_RANDOM_BOTS`,默认 40。
-- **随机 bot 中文名:** 基础镜像把随机 bot 的名字池换成约 2400 个中文网名,新建的 bot 按职业加两字前缀
-  (战士、圣骑、猎人、盗贼、牧师、死骑、萨满、法师、术士、德鲁,如「战士清风问剑」);需要中文客户端
-  (英文客户端可能显示成方框)。**全新数据卷**自动生效。**已有数据卷**里的 bot 名字不变:在控制台「在线角色」页
-  底部点「重建随机 Bot」,会替换名字池、删除全部随机 bot(等级装备进度清零)、重启服务器并重建,耗时几分钟
-  (需 `database.dsn`,一键镜像默认有)。名字池在 `internal/botnames/names_cn.txt`,与基础镜像仓库的
-  `playerbots_names_cn.sql` 内容相同;名字池和前缀补丁都没有在游戏里实测过
-  (服务端是否接受纯中文角色名取决于核心的 `StrictPlayerNames`,默认应接受,未验证)。
+- **改随机 bot 的名字:** 控制台「在线角色」页底部列出全部随机 bot,可以逐个改名,也可以一键「加职业前缀」
+  (战士·名字,分隔符可选)或「换成随机中文网名(带前缀)」(名字池在 `internal/botnames/names_cn.txt`),再点「应用」。
+  只改数据库里的角色名,不改游戏服务端:网关把 `UPDATE` 语句写到 `/config/rename-bots.sql`,让服务器关闭,
+  启动脚本在只有 MySQL 运行时执行语句,再重新启动(约几分钟,玩家掉线)。名字 2-12 个字、不能重名。
+  需要 `database.dsn`(一键镜像默认有)。**没有在游戏里实测过**:带符号的名字、中文名在客户端的显示都未验证。
 - **playerbots 自带闲聊默认开启**(`WOW_NATIVE_CHAT=1`):随机 bot 照常闲聊、互相回话、往频道广播。已启用 LLM 的 bot 由 Lua 脚本加 `llm-nochat` 策略单独静音(需要打过补丁的基础镜像,见 `docs/capabilities.md`);**没有补丁、Lua 没加载、bot 刚重登还没被 Lua 见到、或用 `!llm off` 关掉时,这些 bot 会和 LLM 双回复**:真人悄悄话/小队发言后约 1/5(点名则必回)再冒出一句预设台词,5–15 秒后到。设 `WOW_NATIVE_CHAT=0` 则入口脚本每次启动把 `playerbots.conf` 的 `RandomBotTalk`、`EnableBroadcasts`、`RandomBotSuggestDungeons`、`EnableGreet` 写成 0,所有 bot 都不再自发闲聊(命令和自动交易不受影响)。
 - 玩家在聊天里提到物品时,bot 自动打开交易窗口(`EnableAutoTradeOnItemMention`,playerbots 默认开启,`WOW_AUTO_TRADE=0` 关闭)。
 - 日志:游戏目录下 `*.log` 超过 `WOW_LOG_MAX_MB`(默认 50)每 5 分钟清空;compose 对容器日志做了 50MB × 3 轮转。

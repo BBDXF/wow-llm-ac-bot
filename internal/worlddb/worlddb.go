@@ -107,62 +107,41 @@ func (d *DB) OnlinePlayers(ctx context.Context) ([]Player, error) {
 	return out, rows.Err()
 }
 
-// BotNameInfo summarises the random-bot name setup for the dashboard.
-type BotNameInfo struct {
-	PoolRows int      `json:"poolRows"` // rows in playerbots_names (the pool the next bot creation draws from)
-	Bots     int      `json:"bots"`     // random-bot characters that exist
-	Sample   []string `json:"sample"`   // a few existing random-bot names
+// BotChar is one playerbots random-bot character (dashboard rename page).
+type BotChar struct {
+	Guid  uint32 `json:"guid"`
+	Name  string `json:"name"`
+	Class int    `json:"class"`
+	Race  int    `json:"race"`
+	Level int    `json:"level"`
 }
 
-// BotNames reads the pool size and a sample of existing random-bot names.
-func (d *DB) BotNames(ctx context.Context) (BotNameInfo, error) {
-	var info BotNameInfo
-	if err := d.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM acore_characters.playerbots_names`).Scan(&info.PoolRows); err != nil {
-		return info, err
-	}
-	if err := d.sql.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM acore_characters.characters c JOIN acore_auth.account a ON a.id = c.account
-		 WHERE a.username LIKE 'RNDBOT%'`).Scan(&info.Bots); err != nil {
-		return info, err
-	}
+// BotChars lists random-bot characters (accounts RNDBOT*), up to 2000.
+func (d *DB) BotChars(ctx context.Context) ([]BotChar, error) {
 	rows, err := d.sql.QueryContext(ctx,
-		`SELECT c.name FROM acore_characters.characters c JOIN acore_auth.account a ON a.id = c.account
-		 WHERE a.username LIKE 'RNDBOT%' ORDER BY c.guid LIMIT 12`)
+		`SELECT c.guid, c.name, c.class, c.race, c.level
+		 FROM acore_characters.characters c JOIN acore_auth.account a ON a.id = c.account
+		 WHERE a.username LIKE 'RNDBOT%' ORDER BY c.guid LIMIT 2000`)
 	if err != nil {
-		return info, err
+		return nil, err
 	}
 	defer rows.Close()
+	out := []BotChar{}
 	for rows.Next() {
-		var n string
-		if err := rows.Scan(&n); err != nil {
-			return info, err
+		var b BotChar
+		if err := rows.Scan(&b.Guid, &b.Name, &b.Class, &b.Race, &b.Level); err != nil {
+			return nil, err
 		}
-		info.Sample = append(info.Sample, n)
+		out = append(out, b)
 	}
-	return info, rows.Err()
+	return out, rows.Err()
 }
 
-// ReplaceBotNames empties playerbots_names and refills it with names, spread
-// evenly over the 18 race/gender slots playerbots draws from. This is the one
-// place the package writes; it only touches that table.
-func (d *DB) ReplaceBotNames(ctx context.Context, names []string) error {
-	tx, err := d.sql.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `DELETE FROM acore_characters.playerbots_names`); err != nil {
-		return err
-	}
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO acore_characters.playerbots_names (name_id, name, gender) VALUES (?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	for i, n := range names {
-		if _, err := stmt.ExecContext(ctx, i, n, i%18); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+// NameTaken reports which of names already belong to a character whose guid
+// is not in except (used to refuse duplicate names before a rename).
+func (d *DB) NameTaken(ctx context.Context, name string, guid uint32) (bool, error) {
+	var n int
+	err := d.sql.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM acore_characters.characters WHERE name = ? AND guid <> ?`, name, guid).Scan(&n)
+	return n > 0, err
 }

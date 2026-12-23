@@ -36,7 +36,6 @@ import (
 	"time"
 
 	"github.com/BBDXF/wow-llm-ac-bot/internal/agent"
-	"github.com/BBDXF/wow-llm-ac-bot/internal/botnames"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/bridge"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/config"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
@@ -196,23 +195,27 @@ func main() {
 			webuiSrv.SetPlayers(func(ctx context.Context) (any, error) { return worldDB.OnlinePlayers(ctx) })
 		}
 		if worldDB != nil {
-			var rebuild func(ctx context.Context) error
+			api := webui.BotNamesAPI{
+				List:      func(ctx context.Context) (any, error) { return worldDB.BotChars(ctx) },
+				NameTaken: worldDB.NameTaken,
+			}
 			// One-click image only: the entrypoint exports these two paths.
-			marker, console := os.Getenv("WOW_REBUILD_MARKER"), os.Getenv("WOW_AC_CONSOLE")
-			if marker != "" && console != "" {
-				rebuild = func(ctx context.Context) error {
-					if err := worldDB.ReplaceBotNames(ctx, botnames.Pool()); err != nil {
-						return fmt.Errorf("writing name pool: %w", err)
+			sqlFile, console := os.Getenv("WOW_RENAME_SQL"), os.Getenv("WOW_AC_CONSOLE")
+			if sqlFile != "" && console != "" {
+				api.Apply = func(renames map[uint32]string) error {
+					var sb strings.Builder
+					for guid, name := range renames { // names already validated by the web layer
+						fmt.Fprintf(&sb, "UPDATE acore_characters.characters SET name='%s' WHERE guid=%d;\n", name, guid)
 					}
-					if err := os.WriteFile(marker, []byte(time.Now().Format(time.RFC3339)+"\n"), 0o644); err != nil {
-						return fmt.Errorf("writing marker: %w", err)
+					if err := os.WriteFile(sqlFile, []byte(sb.String()), 0o644); err != nil {
+						return fmt.Errorf("writing %s: %w", sqlFile, err)
 					}
-					// Graceful stop; the entrypoint sees the marker, deletes the
-					// bots in one run and recreates them in the next.
+					// Graceful stop; the entrypoint applies the SQL while only
+					// MySQL is running, then starts the server again.
 					return os.WriteFile(console, []byte("server shutdown 5\n"), 0o644)
 				}
 			}
-			webuiSrv.SetBotNames(func(ctx context.Context) (any, error) { return worldDB.BotNames(ctx) }, rebuild)
+			webuiSrv.SetBotNames(api)
 		}
 		webuiSrv.SetSay(func(botGuid uint32, channel, text string) error {
 			text = mcpserver.SanitizeOutboundText(text)

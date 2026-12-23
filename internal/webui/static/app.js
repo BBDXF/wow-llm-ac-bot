@@ -796,30 +796,90 @@
     }
   }
 
+  // ---------- 随机 bot 命名 ----------
+  const CLASS_SHORT = { 1: '战士', 2: '圣骑', 3: '猎人', 4: '盗贼', 5: '牧师', 6: '死骑', 7: '萨满', 8: '法师', 9: '术士', 11: '德鲁' };
+  let nameBots = [];      // 服务端当前的名字
+  let namePool = null;    // 中文名字池(按需加载)
+  let canApplyNames = false;
+
+  function nameInputs() { return Array.from($('#namesList').querySelectorAll('input.nameIn')); }
+
   async function loadNames() {
-    const box = $('#namesInfo');
+    const msg = $('#namesMsg');
     try {
       const res = await fetch('/api/botnames');
       if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
       const d = await res.json();
-      const i = d.info || {};
-      box.textContent = '现有随机 bot ' + (i.bots ?? 0) + ' 个;名字池 ' + (i.poolRows ?? 0) + ' 条。';
-      $('#namesSample').textContent = (i.sample && i.sample.length) ? '现有名字示例:' + i.sample.join('、') : '';
-      $('#namesRebuild').hidden = !d.canRebuild;
+      nameBots = d.bots || [];
+      canApplyNames = !!d.canApply;
+      $('#namesApply').hidden = !canApplyNames;
+      $('#namesN').textContent = nameBots.length ? '(' + nameBots.length + ')' : '';
+      renderNames();
+      msg.textContent = '';
     } catch (err) {
-      box.textContent = '读取失败:' + (err.message || err) + '(需要配置 database.dsn)';
+      $('#namesList').textContent = '';
+      msg.textContent = '读取失败:' + (err.message || err) + '(需要配置 database.dsn)';
     }
   }
 
+  function renderNames() {
+    const box = $('#namesList');
+    box.textContent = '';
+    for (const b of nameBots) {
+      const row = el('div', 'orow');
+      const inp = el('input', 'input nameIn');
+      inp.value = b.name;
+      inp.dataset.guid = b.guid;
+      inp.dataset.orig = b.name;
+      inp.maxLength = 12;
+      inp.addEventListener('input', () => inp.classList.toggle('changed', inp.value !== inp.dataset.orig));
+      row.append(el('span', 'oc oc-0', 'Lv.' + b.level + ' ' + (CLASS_SHORT[b.class] || CLASS_NAMES[b.class] || '')), inp);
+      box.append(row);
+    }
+  }
+
+  function setName(inp, v) {
+    inp.value = v;
+    inp.classList.toggle('changed', inp.value !== inp.dataset.orig);
+  }
+
   function bindNames() {
-    $('#namesRebuild').addEventListener('click', async () => {
-      if (!confirm('将删除全部随机 bot 并重建,所有随机 bot 的等级、装备、进度清零;服务器会重启(约几分钟,期间玩家会掉线)。确定吗?')) return;
+    $('#namesPrefix').addEventListener('click', () => {
+      const sep = $('#namesSep').value;
+      nameBots.forEach((b, i) => {
+        const p = CLASS_SHORT[b.class];
+        const inp = nameInputs()[i];
+        if (!p || !inp || inp.value.startsWith(p)) return;
+        setName(inp, (p + sep + inp.value).slice(0, 12));
+      });
+    });
+    $('#namesRandom').addEventListener('click', async () => {
+      if (!namePool) {
+        const res = await fetch('/api/botnames?pool=1');
+        if (!res.ok) { $('#namesMsg').textContent = '名字池加载失败'; return; }
+        namePool = (await res.json()).pool || [];
+      }
+      const sep = $('#namesSep').value;
+      const pool = namePool.slice();
+      for (let i = pool.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [pool[i], pool[k]] = [pool[k], pool[i]]; }
+      const inputs = nameInputs();
+      nameBots.forEach((b, i) => {
+        const base = pool[i % pool.length];
+        if (inputs[i]) setName(inputs[i], ((CLASS_SHORT[b.class] || '') + sep + base).slice(0, 12));
+      });
+    });
+    $('#namesReset').addEventListener('click', () => nameInputs().forEach((i) => setName(i, i.dataset.orig)));
+    $('#namesApply').addEventListener('click', async () => {
+      const renames = nameInputs().filter((i) => i.value !== i.dataset.orig)
+        .map((i) => ({ guid: Number(i.dataset.guid), name: i.value.trim() }));
       const msg = $('#namesMsg');
+      if (renames.length === 0) { msg.textContent = '没有改动'; return; }
+      if (!confirm('将修改 ' + renames.length + ' 个 bot 的名字,并重启服务器(约几分钟,玩家会掉线)。确定吗?')) return;
       msg.textContent = '提交中…';
       try {
-        const res = await fetch('/api/botnames/rebuild', { method: 'POST' });
+        const res = await fetch('/api/botnames/apply', { method: 'POST', body: JSON.stringify({ renames }) });
         if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
-        msg.textContent = '已开始:服务器 5 秒后关闭、重建 bot 并重新启动,请稍后刷新本页。';
+        msg.textContent = '已提交:服务器 5 秒后关闭,改名后自动重启,稍后刷新本页。';
       } catch (err) {
         msg.textContent = '失败:' + (err.message || err);
       }
