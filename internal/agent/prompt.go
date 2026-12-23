@@ -121,7 +121,7 @@ func BuildPrompt(in PromptInput) string {
 // chat event (docs/design.md 8.3): just the triggering event, deliberately
 // with no extra bot state bundled in.
 func BuildChatUserMessage(ev ChatEvent) string {
-	return fmt.Sprintf("Player %q said to you: %q", ev.From, ev.Text) + replyLanguageReminder
+	return fmt.Sprintf("Player %q said to you: %q", ev.From, ev.Text)
 }
 
 // BuildAmbientUserMessage returns the dynamic part of the prompt for an
@@ -172,11 +172,5 @@ func BuildPartyUserMessage(ev PartyEvent, history []historyLine) string {
 		b.WriteString(" (it mentions you by name)")
 	}
 	fmt.Fprintf(&b, ":\n[party] %s: %q", ev.From, ev.Text)
-	b.WriteString(replyLanguageReminder)
 	return b.String()
 }
-
-// replyLanguageReminder sits at the END of the user message on purpose:
-// smaller models drift back to the (English) system prompt's language when
-// the reminder is only in the rules block.
-const replyLanguageReminder = "\n(请用中文回复。)"
