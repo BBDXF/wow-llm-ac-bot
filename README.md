@@ -56,10 +56,10 @@ internal/jsonrpc/    JSON-RPC 2.0 编解码(与 mod-llm-bridge 的线缆格式�
 internal/bridge/     WebSocket + JSON-RPC 服务端(mod-llm-bridge 连接到这里)
 internal/llm/        LLM 客户端(OpenAI 兼容 Chat Completions,强制 tool_choice)
 internal/agent/      LLM Agent 编排(门控、人设模板化、prompt、工具调用循环)
-internal/mcpserver/  MCP Server:bot_say / lookup_quest / bot_exec_command / web_search 等工具 + 输出校验
+internal/mcpserver/  MCP Server:bot_say / lookup_quest / bot_exec_command 等工具 + 输出校验
 internal/worlddb/    acore_world 只读查询(lookup_quest/lookup_item)
 internal/soap/       AzerothCore SOAP 客户端(bot_exec_command/bot_inspect,阶段5)
-internal/websearch/  联网搜索客户端(Tavily,可替换,阶段5)
+internal/webfetch/   bot agent 的 web_search / http_get(免 key,国内引擎,GBK 解码,正文抽取)
 internal/eventlog/   内存环形缓冲区,记录最近的聊天/ambient事件+决策(供webui展示)
 internal/webui/      仪表盘 + 配置表单(Basic Auth,默认开启,改配置后需重启)
 internal/config/     YAML 配置加载 + 环境变量覆盖(密钥不落盘)+ Store(写回 config.yaml)

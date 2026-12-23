@@ -85,7 +85,7 @@ export WOW_LLM_API_KEY=sk-...
 ```
 
 `scripts/start.sh` 会:检查 `config.yaml` 是否存在、检查已开启的功能
-(SOAP/web_search/webui)对应的密钥环境变量是否设置(缺失只警告,不强制退出)、
+(SOAP/webui)对应的密钥环境变量是否设置(缺失只警告,不强制退出)、
 如果 `bin/gateway` 还没编译就自动 `go build`,然后启动。`WOW_LLM_CONFIG`/
 `WOW_LLM_BIN` 两个环境变量可以覆盖默认的配置文件路径/二进制路径。
 
@@ -145,7 +145,6 @@ journalctl -u wow-llm-gateway -f
 6. 验收(阶段 5,可选功能,需对应配置项打开才会注册对应工具):
    - `soap.enabled: true` 时,MCP 工具列表应出现 `bot_exec_command`/`bot_inspect`
      (需要 AC 侧 `SOAP.Enabled = 1` 且账号有 GM 权限)。
-   - 配置了 `WOW_LLM_TAVILY_API_KEY` 时,MCP 工具列表应出现 `web_search`。
    - 真人尝试对一个"非队友"的 LLM bot 发起交易,应被自动拒绝(本地规则,
      不经过 LLM,见 `lua_scripts/llm_bridge_bot.lua` 的 "Trade" 小节)。
 

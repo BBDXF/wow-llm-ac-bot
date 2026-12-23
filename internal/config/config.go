@@ -11,15 +11,14 @@ import (
 )
 
 type Config struct {
-	Bridge    BridgeConfig    `yaml:"bridge"`
-	MCP       MCPConfig       `yaml:"mcp"`
-	LLM       LLMConfig       `yaml:"llm"`
-	Database  DatabaseConfig  `yaml:"database"`
-	Bot       BotConfig       `yaml:"bot"`
-	SOAP      SOAPConfig      `yaml:"soap"`
-	WebSearch WebSearchConfig `yaml:"web_search"`
-	WebUI     WebUIConfig     `yaml:"webui"`
-	Prompt    PromptConfig    `yaml:"prompt"`
+	Bridge   BridgeConfig   `yaml:"bridge"`
+	MCP      MCPConfig      `yaml:"mcp"`
+	LLM      LLMConfig      `yaml:"llm"`
+	Database DatabaseConfig `yaml:"database"`
+	Bot      BotConfig      `yaml:"bot"`
+	SOAP     SOAPConfig     `yaml:"soap"`
+	WebUI    WebUIConfig    `yaml:"webui"`
+	Prompt   PromptConfig   `yaml:"prompt"`
 }
 
 // PromptConfig lets the operator customize every bot's system prompt.
@@ -168,21 +167,6 @@ func (s SOAPConfig) Password() string {
 	return os.Getenv(name)
 }
 
-type WebSearchConfig struct {
-	// APIKeyEnv names the environment variable holding the Tavily API
-	// key. web_search is disabled (not registered as an MCP tool) unless
-	// this resolves to a non-empty value.
-	APIKeyEnv string `yaml:"api_key_env"`
-}
-
-func (w WebSearchConfig) APIKey() string {
-	name := w.APIKeyEnv
-	if name == "" {
-		name = "WOW_LLM_TAVILY_API_KEY"
-	}
-	return os.Getenv(name)
-}
-
 type WebUIConfig struct {
 	// Enabled must be explicitly turned on. Off by default: the dashboard
 	// exposes operational detail (chat content, bot list) and a
@@ -226,7 +210,6 @@ func Default() Config {
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",
 		},
-		WebSearch: WebSearchConfig{APIKeyEnv: "WOW_LLM_TAVILY_API_KEY"},
 		WebUI: WebUIConfig{
 			Enabled:          true,
 			Listen:           ":8789",

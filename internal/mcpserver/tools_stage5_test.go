@@ -6,8 +6,6 @@ import (
 	"errors"
 	"net/http/httptest"
 	"testing"
-
-	"github.com/BBDXF/wow-llm-ac-bot/internal/websearch"
 )
 
 type fakeSOAP struct {
@@ -75,30 +73,6 @@ func TestBotExecCommandSOAPFailureBecomesIsError(t *testing.T) {
 	mustDecode(t, resp, &m)
 	if !m.Result.IsError {
 		t.Fatalf("expected isError:true, got %s", resp)
-	}
-}
-
-type fakeSearcher struct {
-	results []websearch.Result
-	err     error
-}
-
-func (f *fakeSearcher) Search(ctx context.Context, query string) ([]websearch.Result, error) {
-	if f.err != nil {
-		return nil, f.err
-	}
-	return f.results, nil
-}
-
-func TestWebSearchToolReturnsResults(t *testing.T) {
-	s := NewServer()
-	RegisterWebSearchTool(s, &fakeSearcher{results: []websearch.Result{{Title: "Ironforge", URL: "https://x", Snippet: "..."}}})
-	srv := httptest.NewServer(s)
-	defer srv.Close()
-
-	resp := postJSON(t, srv.URL, `{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"name":"web_search","arguments":{"query":"ironforge"}}}`)
-	if !jsonContains(resp, "Ironforge") {
-		t.Fatalf("expected search result in response: %s", resp)
 	}
 }
 

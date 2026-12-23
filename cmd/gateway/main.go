@@ -11,7 +11,7 @@
 // closed loop from docs/design.md section 10 (stages 3-4) works without
 // needing an external MCP client at all. The MCP server is still started
 // and exposes the same tools, for any additional/external agent to use
-// (stage 5's bot_exec_command/bot_inspect/web_search tools are registered
+// (stage 5's bot_exec_command/bot_inspect tools are registered
 // here too, each independently gated on its own config being present).
 //
 // See docs/repos.md for how this fits with AzerothCore-portable-builds and
@@ -42,7 +42,6 @@ import (
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/soap"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/webfetch"
-	"github.com/BBDXF/wow-llm-ac-bot/internal/websearch"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/webui"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/worlddb"
 )
@@ -158,12 +157,6 @@ func main() {
 		log.Println("gateway: soap.enabled is false, bot_exec_command/bot_inspect tools are disabled")
 	}
 
-	if apiKey := cfg.WebSearch.APIKey(); apiKey != "" {
-		mcpserver.RegisterWebSearchTool(mcpSrv, websearch.NewTavilyClient(apiKey))
-	} else {
-		log.Println("gateway: no web search API key configured, web_search tool is disabled")
-	}
-
 	bridgeHTTP := &http.Server{Addr: cfg.Bridge.Listen, Handler: withPath(cfg.Bridge.Path, bridgeSrv)}
 	mcpHTTP := &http.Server{Addr: cfg.MCP.Listen, Handler: withPath(cfg.MCP.Path, mcpSrv)}
 	servers := []*http.Server{bridgeHTTP, mcpHTTP}
@@ -215,9 +208,8 @@ func main() {
 					"hasApiKey":      cfg.LLM.APIKey() != "",
 				},
 				"features": map[string]any{
-					"soap":      cfg.SOAP.Enabled,
-					"webSearch": cfg.WebSearch.APIKey() != "",
-					"database":  cfg.Database.ResolvedDSN() != "",
+					"soap":     cfg.SOAP.Enabled,
+					"database": cfg.Database.ResolvedDSN() != "",
 				},
 			}
 		})

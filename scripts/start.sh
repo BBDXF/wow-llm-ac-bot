@@ -47,9 +47,6 @@ check_secret WOW_LLM_API_KEY "LLM API key，没有它 bot 无法调用模型"
 if is_enabled "soap.enabled"; then
   check_secret WOW_LLM_SOAP_PASSWORD "config.yaml 里 soap.enabled: true，需要 SOAP 账号密码"
 fi
-if grep -qE '^\s*api_key_env:\s*"WOW_LLM_TAVILY_API_KEY"' "$CONFIG_PATH" && [[ -z "${WOW_LLM_TAVILY_API_KEY:-}" ]]; then
-  log "提示: 未设置 WOW_LLM_TAVILY_API_KEY，web_search 工具将不会注册(这是允许的，非致命)。"
-fi
 
 if [[ "$MISSING" -eq 1 ]]; then
   log "以上变量缺失会导致对应功能不可用或启动失败；仍要继续请按 Ctrl+C 取消，或先导出变量后重跑本脚本。"

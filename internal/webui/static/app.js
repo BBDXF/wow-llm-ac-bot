@@ -221,7 +221,6 @@
     // 可选功能
     const featDefs = [
       ['soap', 'SOAP'],
-      ['webSearch', 'Web 搜索'],
       ['database', '数据库'],
     ];
     for (const [key, label] of featDefs) {
@@ -1015,7 +1014,6 @@
     ['prompt', '提示词'],
     ['soap', 'SOAP 游戏内服务'],
     ['database', '游戏数据库'],
-    ['web_search', 'Web 搜索'],
     ['webui', '本控制台'],
     ['bridge', 'Bridge（游戏连接）'],
     ['mcp', 'MCP 工具服务'],
@@ -1048,8 +1046,6 @@
     'soap.password_env': '密码所在的环境变量名',
     'soap.password': '是否已设置：密码从该环境变量读取',
     'database.dsn': '只读 MySQL 连接串（密码已打码为 ***）',
-    'web_search.api_key_env': 'Tavily API key 所在的环境变量名',
-    'web_search.api_key': '是否已设置；未设置时 web_search 工具不会注册',
     'webui.enabled': '本控制台的开关',
     'webui.listen': '控制台监听地址',
     'webui.username': 'Basic Auth 用户名',

@@ -21,7 +21,6 @@ func newFullConfigServer(t *testing.T, cfg config.Config) *Server {
 // in the /api/config/full response body.
 func TestConfigFullMasksSecrets(t *testing.T) {
 	t.Setenv("WOW_LLM_API_KEY", "sk-llm-secret-aaa")
-	t.Setenv("WOW_LLM_TAVILY_API_KEY", "tvly-secret-bbb")
 	t.Setenv("WOW_LLM_SOAP_PASSWORD", "soap-secret-ccc")
 	t.Setenv("WOW_LLM_WEBUI_PASSWORD", "webui-secret-ddd")
 
@@ -60,10 +59,9 @@ func TestConfigFullMasksSecrets(t *testing.T) {
 		t.Fatalf("decoding response: %v", err)
 	}
 	for section, key := range map[string]string{
-		"llm":        "api_key",
-		"web_search": "api_key",
-		"soap":       "password",
-		"webui":      "password",
+		"llm":   "api_key",
+		"soap":  "password",
+		"webui": "password",
 	} {
 		got := m[section].(map[string]any)[key]
 		if got != "已设置" {
@@ -86,7 +84,6 @@ func TestConfigFullMasksSecrets(t *testing.T) {
 // masked view reports 未设置 everywhere and an empty DSN stays empty.
 func TestConfigFullUnsetSecrets(t *testing.T) {
 	t.Setenv("WOW_LLM_API_KEY", "")
-	t.Setenv("WOW_LLM_TAVILY_API_KEY", "")
 	t.Setenv("WOW_LLM_SOAP_PASSWORD", "")
 	t.Setenv("WOW_LLM_WEBUI_PASSWORD", "")
 
@@ -101,10 +98,9 @@ func TestConfigFullUnsetSecrets(t *testing.T) {
 		t.Fatalf("decoding response: %v", err)
 	}
 	for section, key := range map[string]string{
-		"llm":        "api_key",
-		"web_search": "api_key",
-		"soap":       "password",
-		"webui":      "password",
+		"llm":   "api_key",
+		"soap":  "password",
+		"webui": "password",
 	} {
 		got := m[section].(map[string]any)[key]
 		if got != "未设置" {

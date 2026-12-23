@@ -107,12 +107,6 @@ soap:
   #   export WOW_LLM_SOAP_PASSWORD=...
   password_env: "WOW_LLM_SOAP_PASSWORD"
 
-web_search:
-  # Stage 5, Tavily (https://tavily.com) by default. Leave unset / don't
-  # export the env var to disable the web_search tool entirely.
-  #   export WOW_LLM_TAVILY_API_KEY=tvly-...
-  api_key_env: "WOW_LLM_TAVILY_API_KEY"
-
 webui:
   # Dashboard (recent chat/ambient events) + a form that edits
   # reply_min_cooldown_seconds / ambient_reply_probability / llm.model and

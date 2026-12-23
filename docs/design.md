@@ -205,7 +205,6 @@ C++ 内部只是一张运行时的 `method name → Lua function` 映射表：�
 | MCP 工具 | 内部实现 |
 |---|---|
 | `lookup_quest/item/loot(...)` | 直连 `acore_world` 数据库（见第六节 gap 2） |
-| `web_search(query)` | 联网搜索，结果需经 LLM 二次总结后才能用于回话，不能把搜索原文直接转发进游戏 |
 
 此前分别描述的"WebSocket 桥接通道"、"SOAP 通道"、"数据库查询"不再是三条并列的、Agent 需要分别对接的通路——它们被统一吸收成这一个 MCP Server 内部的不同工具实现，**Agent 只认识一套 MCP 工具接口**，不需要关心某个工具背后到底是查数据库还是连 AC。
 
@@ -224,7 +223,7 @@ C++ 内部只是一张运行时的 `method name → Lua function` 映射表：�
 ② gateway: 收到事件 → 按 botId 找到/唤醒对应的 AI Agent 实例，把事件内容作为输入喂给它
          │
          ▼
-③ Agent 运行：根据输入推理，需要能力时调用 MCP 工具（bot_say / lookup_quest / web_search / bot_query_state ...）
+③ Agent 运行：根据输入推理，需要能力时调用 MCP 工具（bot_say / lookup_quest / bot_query_state ...）
          │
          ▼
 ④ gateway 的 MCP Server：
@@ -422,9 +421,8 @@ Agent 收到事件不代表它必须"说点什么"——真实需求里，多数
 
 ### 阶段 5（原计划"明确推迟"，现已按用户要求提前实现，代码完成待真实环境联调）
 
-- **联网搜索**：`internal/websearch`（Tavily 客户端，可替换实现）+ MCP
-  `web_search` 工具（`internal/mcpserver/tools_stage5.go`）。只有配置了
-  `WOW_LLM_TAVILY_API_KEY` 才会注册这个工具；未配置时优雅跳过，不报错。
+- **联网搜索**：原先的 Tavily 客户端与 MCP `web_search` 工具已删除；
+  内置 agent 改用 `internal/webfetch` 提供的免 key `web_search`/`http_get`。
 - **SOAP 封装**：`internal/soap`（参考 azerothcore/azerothMCP 思路的最小
   SOAP 客户端）+ MCP `bot_exec_command`/`bot_inspect` 工具。只有
   `soap.enabled: true` 才会注册。这两个工具用 bot **名字**而非 GUID 识别
@@ -445,11 +443,11 @@ Agent 收到事件不代表它必须"说点什么"——真实需求里，多数
   上不受限制。
 - **ASR/TTS**：维持原计划的"明确排除"——这完全是外置语音软件的事，不经过
   这套设计，没有新增任何代码。
-- **完成标志(代码/自动化测试层面)**：`internal/soap`、`internal/websearch`
-  各自的单元测试（用 `httptest` 模拟 SOAP/Tavily 响应），以及
+- **完成标志(代码/自动化测试层面)**：`internal/soap`
+  的单元测试（用 `httptest` 模拟 SOAP 响应），以及
   `internal/mcpserver` 对应工具的注册/调用/错误路径测试。
 - **尚未验证（需要真实环境）**：SOAP envelope 的具体 XML 形状是否与真实
-  worldserver 完全一致；真实 Tavily API 响应结构；真实交易发起时
+  worldserver 完全一致；真实交易发起时
   `PLAYER_EVENT_ON_CAN_INIT_TRADE` 的参数行为。
 
 ### 验收与迭代方式

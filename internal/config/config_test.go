@@ -64,14 +64,6 @@ func TestSOAPPasswordFromEnv(t *testing.T) {
 	}
 }
 
-func TestWebSearchAPIKeyFromEnv(t *testing.T) {
-	t.Setenv("WOW_LLM_TAVILY_API_KEY", "tavily-key")
-	cfg := Default()
-	if cfg.WebSearch.APIKey() != "tavily-key" {
-		t.Fatalf("expected api key from env, got %q", cfg.WebSearch.APIKey())
-	}
-}
-
 func TestDefaultAmbientProbabilityIsZero(t *testing.T) {
 	cfg := Default()
 	if cfg.Bot.AmbientReplyProbability != 0.1 {

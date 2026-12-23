@@ -83,13 +83,10 @@ title: "当前支持的功能清单"
 |---|---|---|
 | `lookup_quest(questId)` | ✅ | `database.dsn`(或 `WOW_LLM_DB_DSN`),未配置时不注册 |
 | `lookup_item(itemId)` | ✅ | 同上 |
-| `web_search(query)` | ✅ | `WOW_LLM_TAVILY_API_KEY`,未配置时不注册 |
 
-> 注意:内置的 LLM Agent(自动处理悄悄话/ambient 事件的那个)**只用得到
-> `bot_say` 和 `no_action` 两个工具**,不会自己调用 `lookup_quest`/
-> `web_search`/SOAP 工具——这是刻意的范围限制(docs/design.md 阶段 3 的设计),
-> 上面这些全局/SOAP 工具目前只能被你接入的**外部** MCP 客户端调用,内置
-> agent 还不会主动查资料再回话。
+> 注意:上面这些 MCP 工具只能被你接入的**外部** MCP 客户端调用。内置的 LLM
+> Agent 自己用的是 `bot_say` / `no_action`,以及私聊和小队回复时可用的
+> `web_search` / `http_get`(见 `bot.web_fetch`,无需任何 API key)。
 
 ## 五、底层机制(基本不会再变,阶段2后定型)
 

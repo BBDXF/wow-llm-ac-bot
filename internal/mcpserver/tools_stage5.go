@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"github.com/BBDXF/wow-llm-ac-bot/internal/soap"
-	"github.com/BBDXF/wow-llm-ac-bot/internal/websearch"
 )
 
 // SOAPClient is the subset of *soap.Client the tools in this file need.
@@ -76,41 +75,4 @@ func RegisterSOAPTools(s *Server, client SOAPClient) {
 	})
 }
 
-// WebSearcher is the subset of websearch.Searcher the tool in this file
-// needs.
-type WebSearcher interface {
-	Search(ctx context.Context, query string) ([]websearch.Result, error)
-}
-
-// RegisterWebSearchTool wires up web_search (docs/design.md section 7.2).
-// Deliberately a single tool with a single responsibility (fetch results);
-// the agent is instructed (docs/design.md 7.2) to summarize results itself
-// before ever using them in bot_say, never forward raw search content
-// as-is into the game.
-func RegisterWebSearchTool(s *Server, searcher WebSearcher) {
-	s.Register(Tool{
-		Name:        "web_search",
-		Description: "Search the web for current/external information not available from the game's own data (e.g. real-world facts, current events). Returned snippets are raw and must be summarized in your own words before use -- never quote or forward them verbatim into bot_say.",
-		InputSchema: json.RawMessage(`{
-			"type": "object",
-			"properties": {"query": {"type": "string"}},
-			"required": ["query"]
-		}`),
-		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
-			var a struct {
-				Query string `json:"query"`
-			}
-			if err := json.Unmarshal(args, &a); err != nil {
-				return nil, fmt.Errorf("invalid arguments: %w", err)
-			}
-			results, err := searcher.Search(ctx, a.Query)
-			if err != nil {
-				return nil, fmt.Errorf("web search failed: %w", err)
-			}
-			return results, nil
-		},
-	})
-}
-
 var _ SOAPClient = (*soap.Client)(nil)
-var _ WebSearcher = (*websearch.TavilyClient)(nil)

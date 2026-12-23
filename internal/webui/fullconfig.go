@@ -30,7 +30,7 @@ const (
 // fullConfig returns the effective config cfg as a nested map (top-level
 // keys are the config.yaml section names) with all secrets masked:
 //
-//   - llm.api_key, web_search.api_key, soap.password and webui.password
+//   - llm.api_key, soap.password and webui.password
 //     are resolved from their environment variables and reported as
 //     已设置/未设置 -- the key material itself is never read into the view,
 //     only whether it resolves to non-empty;
@@ -64,7 +64,6 @@ func fullConfig(cfg config.Config) (map[string]any, error) {
 		return sec
 	}
 	section("llm")["api_key"] = secretState(cfg.LLM.APIKey())
-	section("web_search")["api_key"] = secretState(cfg.WebSearch.APIKey())
 	section("soap")["password"] = secretState(cfg.SOAP.Password())
 	section("webui")["password"] = secretState(cfg.WebUI.Password())
 	if db, ok := m["database"].(map[string]any); ok {
