@@ -50,6 +50,52 @@
 Wine 下 3.3.5a 客户端一般开箱可用(如 [Kron4ek/AzerothCore-portable-builds](https://github.com/Kron4ek/AzerothCore-portable-builds)
 的说明);需要时用 DXVK。多开、高分辨率靠社区做法(每个客户端独立 WTF 配置),本项目未验证。
 
+### 通用 UI / 功能插件包(大脚、魔盒、ElvUI 等)
+
+3.3.5a 客户端自带界面比较朴素,玩家一般会装整合插件包。下面是 2026-12 搜索所得的来源,
+**我们没有下载或校验过,网盘链接尤其容易失效,请自行判断安全性并杀毒**。安装方式都一样:
+解压后把里面的文件夹放进 `<客户端目录>\Interface\AddOns\`,在**角色选择界面**点左下角"插件",
+勾选"加载过期插件",再启用需要的。最常见的失败原因是文件夹套了两层。
+
+**中文整合包**
+
+| 插件包 | 说明 | 地址 |
+|---|---|---|
+| **大脚 3.3.5**(国服大脚) | 最常用的中文整合包,含界面、聊天、地图、战斗等一大批插件 | PVP100 直链:`http://pvp100.com/addons/BigFoot-3.3.5.zip`(下载页 `http://pvp100.com/download`) |
+| **魔盒 3.3.5** | 多玩魔盒整合包,功能类似大脚 | PVP100 直链:`http://pvp100.com/addons/WowBox-3.3.5.zip`;NFU 整合包:`https://nfuwow.com/plugin/detail/artid/146.html` |
+| **NFU 大脚整合版** | 在大脚上加了技能 ID 显示、SexyMap 小地图增强、Mendeleev 物品来源等;页面标注累计下载约 132 万次,2017-04 更新;百度网盘,页面给出的密码 `7372` | `https://nfuwow.com/plugin/detail/artid/228.html`;更多单体插件(如 Skada 3.3.5)见 `https://www.nfuwow.com/plugin/lists/catid/3.html` |
+| xspio 大脚(含问号物品显示) | 2016 年的百度网盘分享,密码 `9m2v` | `http://pan.baidu.com/s/1kVjVTMB`(来源页 `https://www.xspio.com/魔兽世界3.3.5a(12340)版本插件`) |
+
+> 大脚官网(`https://bigfoot.178.com/`)提供的"国服怀旧服(wlk)插件绿色包"面向的是官方国服怀旧服客户端,
+> **不是 3.3.5a(12340)私服客户端 [推断,未核对版本号]**,不要直接当 3.3.5a 插件用。
+
+**开源 / 可核对来源(GitHub)**
+
+| 插件 | 说明 | 地址 |
+|---|---|---|
+| **ElvUI(WotLK 回移植版)** | 整体替换默认界面:头像、动作条、背包、聊天、小地图 | `https://github.com/ElvUI-WotLK/ElvUI`(zip:`.../archive/refs/heads/master.zip`) |
+| **WeakAuras(WotLK 版)** | 自定义增益/冷却/触发提示 | `https://github.com/NoM0Re/WeakAuras-WotLK/releases/latest/download/WeakAuras2.zip` |
+| **3.3.5a 插件合集** | 一份精选清单,每个插件附下载链接 | `https://github.com/NoM0Re/WoW-3.3.5a-Addons` |
+| **SpectralWoW Addon Pack** | 一整包:DBM、Questie、Recount、AtlasLoot、Bartender4、Bagnon、Omen、GTFO、Grid、HealBot 等 | `https://github.com/spectralwow-dev/SpectralWoW-Addon-Pack` |
+| **Warperia 3.3.5 插件库** | 3.3.5 版 Questie、Details!、Skada、Postal 等,按类别检索 | `https://warperia.com/wotlk-addons` |
+
+**常见必备(按用途)**
+
+- **任务/练级:** Questie(在地图上标任务点)、OmniCC(技能冷却数字)、AtlasLoot(副本掉落表)。
+- **副本:** DBM(首领技能预警)、Skada / Recount / Details!(伤害统计)、Omen(仇恨)、GTFO(站在范围伤害里报警)。
+- **治疗:** Grid、VuhDo 或 HealBot,配 Clique(点击施法)。
+- **界面:** ElvUI,或者 Bartender4 / Dominos(动作条)+ Shadowed Unit Frames。
+
+**注意事项**
+
+- **不要同时装两套整合界面。** 例如 ElvUI 和 Bartender4 / Dominos 会出现双动作条,ElvUI 和 SexyMap 都改小地图
+  (来自 WoW Prime 的实测说明 **[社区]**)。大脚/魔盒是整合包,和 ElvUI 同时用要自己取舍。
+- **聊天增强类插件可能改写你发出的话 [推断,未验证]。** 如果某个插件给你发出的消息加前缀(时间戳、频道标记、表情替换),
+  `bot.require_cjk` 看到的首字符就不是中文了,这句话会被过滤。遇到"明明是中文却被过滤"时,先到交互记录里看
+  原文里有没有被加东西,再关掉相应插件。
+- **插件和玩家命令没有关系:** 装这些插件不影响 playerbots 命令,也不影响 gateway。控制 bot 的插件见下一节。
+- 中文客户端看不到"交易"和"综合"频道(NFU 页面说明 **[社区]**)。
+
 ## 2. playerbots 配套插件(装在 `Interface/AddOns/`)
 
 官方 wiki 的推荐列表:[Playerbot Addons and Sub-Modules](https://github.com/mod-playerbots/mod-playerbots/wiki/Playerbot-Addons-and-Sub%E2%80%90Modules)。
@@ -60,9 +106,22 @@ Wine 下 3.3.5a 客户端一般开箱可用(如 [Kron4ek/AzerothCore-portable-bu
 | [**MultiBot**](https://github.com/Macx-Lio/MultiBot)(Macx-Lio) | 命令面板:召唤/组队/策略/背包/阵型等 | 含 zhCN 语言文件 **[源码确认]**;README 只称实测过 enUS/deDE | 2025-07 |
 | [**MultiBot-Chatless**](https://github.com/Wishmaster117/MultiBot-Chatless)(Wishmaster117) | 同样的面板,改走结构化 addon 消息,需要服务端 [mod-multibot-bridge](https://github.com/Wishmaster117/mod-multibot-bridge) | 8 种语言含 zhCN | 2026-12 活跃 |
 | [**Playerbot Manager**](https://github.com/Lichborne-AC/PlayerbotManager)(Lichborne-AC) | 装备/装等/天赋/策略/团队配置管理 | 未说明 | 2026-09 |
-| [**UnBot**](https://github.com/noisiver/unbot-addon) | 命令栏、策略、装备控制 | README:"目前仅对中文客户端有较好支持" | 仓库已归档(2024-07) |
+| [**UnBot**(liyunfan1223)](https://github.com/liyunfan1223/unbot-addon) | mod-playerbots 作者基于 UnBot 改的控制插件:命令栏、策略、装备控制;需要同时安装 `UnBot` 和 `YssBossLoot` 两个目录 | README:"目前仅对中文客户端有较好支持" | 2023-12 后没有更新,仓库未归档 |
+| [UnBot(noisiver 英文分支)](https://github.com/noisiver/unbot-addon) | 上面那个的英文分支 | 英文 | 仓库已归档(2024-07) |
 | [PlayerbotsPanel / Broker](https://github.com/azcguy/PlayerbotsPanel) | 原生风格管理面板,自定义 addon 协议 | 未说明 | 自述 EARLY ALPHA,2024-06 后无更新 |
 | [wow-addon-playerbots](https://github.com/whipowill/wow-addon-playerbots) | 命令手册 | 未说明 | 2023-05 |
+
+**这些插件覆盖了哪些"让 bot 别只跟着你"的行为**(读它们的 Lua 源码,没有逐个在游戏里看界面):
+
+| 行为 | MultiBot | Playerbot Manager | UnBot |
+|---|---|---|---|
+| `grind`(自己找怪打) | 有"Grind 模式"按钮 | 策略页有 | 策略说明里有 |
+| `new rpg`(自己做任务) | 源码里搜不到 | 搜不到 | 搜不到 |
+| `travel` | 搜不到 | 只看到"旅行时使用坐骑"这类条目 | 搜不到 |
+| 跟随 / 停留 / 逃跑 | 有 | 有 | 有 |
+
+所以想让 bot **自己练级、做任务**,插件基本帮不上,要直接发命令(例如 `nc +new rpg,+grind,-follow`),
+见 [`docs/playerbots-commands.md`](playerbots-commands.md)。
 
 **不装插件也能用**:所有操作都可以直接打字。命令文档见
 [Playerbot Commands](https://github.com/mod-playerbots/mod-playerbots/wiki/Playerbot-Commands):
@@ -101,11 +160,15 @@ mod-playerbots 对 addon 消息明确不当命令处理、也不出现在聊天�
 
 ## 4. 建议的使用方式
 
-- **想要最省事**:不装插件,直接打命令;聊天用中文,命令用英文。
-- **想要面板**:选 MultiBot(聊天式)或 MultiBot-Chatless(addon 消息式,不会往聊天框里刷命令,也不会触发网关)。
-  使用 Chatless 需要服务端额外安装 mod-multibot-bridge,一键镜像里**没有包含**。
-- 使用聊天式插件时,留意交互记录里是否出现大量"收到 → 沉默"的命令事件(正常,只是浪费一次模型调用);
-  如果模型反而回复了命令文本,说明提示词需要加强或需要加命令黑名单。
+- **想要最省事:** 不装 bot 控制插件,直接打命令;聊天用中文,命令用英文。常用命令见
+  [`docs/playerbots-commands.md`](playerbots-commands.md)。
+- **用中文客户端、想要面板:** 首选 **UnBot(liyunfan1223 版)**:作者就是 mod-playerbots 的作者,明确面向中文客户端,
+  装两个目录即可,不需要服务端额外安装任何东西。缺点是更新很少。
+- **想要更全的面板:** MultiBot(聊天式),有 zhCN 语言文件,但作者只称测过英文和德文客户端。
+- **不推荐在一键镜像里用 MultiBot-Chatless:** 它走 addon 消息,需要服务端另装 mod-multibot-bridge,一键镜像里**没有包含**。
+  它的唯一优势是命令不进聊天框、不触发 gateway,而我们已经用 `bot.block_commands` 把命令挡在模型之外了。
+- 用聊天式插件时,交互记录里会出现不少"过滤"事件(命令被拦住),正常。如果发现模型回复了命令文本,
+  说明命令名单没覆盖到,用 `bot.extra_commands` 追加。
 
 ## 5. 没能确认的事项
 

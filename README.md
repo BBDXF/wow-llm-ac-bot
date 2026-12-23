@@ -81,7 +81,8 @@ export WOW_LLM_API_KEY=sk-...
 | [`deploy/deploy.md`](deploy/deploy.md) | 部署、验收、Web 控制台、已知限制 |
 | [`docs/capabilities.md`](docs/capabilities.md) | 现在能做/不能做什么,每项的验证状态 |
 | [`config.example.yaml`](config.example.yaml) | 全部配置项,带注释 |
-| [`docs/client-and-addons.md`](docs/client-and-addons.md) | 3.3.5a 客户端、中文客户端注意点、playerbots 配套插件及其对本项目的影响 |
+| [`docs/playerbots-commands.md`](docs/playerbots-commands.md) | playerbots 常用命令汇总:`nc` / `co` 策略、让 bot 自己练级做任务 |
+| [`docs/client-and-addons.md`](docs/client-and-addons.md) | 3.3.5a 客户端、中文客户端注意点、大脚/ElvUI 等插件包、playerbots 配套插件及其对本项目的影响 |
 | [`docs/repos.md`](docs/repos.md) | 三个仓库如何分工 |
 | [`docs/design.md`](docs/design.md) | 早期调研与设计论证(历史文档,以 capabilities 为准) |
 
