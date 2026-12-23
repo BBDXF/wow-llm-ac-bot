@@ -1056,6 +1056,7 @@
     'bridge.path': 'bridge 的连接路径',
     'mcp.listen': 'MCP 服务监听地址',
     'mcp.path': 'MCP 服务路径',
+    'mcp.allow_soap': '是否注册 bot_exec_command / bot_inspect（默认关闭）',
   };
 
   function cfgValueNode(v) {

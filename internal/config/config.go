@@ -42,9 +42,15 @@ type BridgeConfig struct {
 
 type MCPConfig struct {
 	// Listen is the address the MCP server (tools/list, tools/call) binds
-	// to, e.g. ":8788".
+	// to. Default "127.0.0.1:8788" (local only: the MCP endpoint has no
+	// authentication). Use ":8788" to expose it, e.g. WOW_LLM_MCP_LISTEN=:8788
+	// in a container whose port 8788 is published.
 	Listen string `yaml:"listen"`
 	Path   string `yaml:"path"`
+	// AllowSOAP additionally registers bot_exec_command and bot_inspect
+	// (needs soap.enabled). Off by default: they let any MCP client drive
+	// bots with raw playerbots commands.
+	AllowSOAP bool `yaml:"allow_soap"`
 }
 
 type LLMConfig struct {
@@ -195,7 +201,7 @@ func (w WebUIConfig) Password() string {
 func Default() Config {
 	return Config{
 		Bridge: BridgeConfig{Listen: ":8787", Path: "/ale-bridge"},
-		MCP:    MCPConfig{Listen: ":8788", Path: "/mcp"},
+		MCP:    MCPConfig{Listen: "127.0.0.1:8788", Path: "/mcp"},
 		LLM: LLMConfig{
 			BaseURL:   "https://api.openai.com/v1",
 			Model:     "gpt-4o-mini",
@@ -246,6 +252,9 @@ func marshalYAML(cfg Config) ([]byte, error) {
 func ApplyEnv(cfg *Config) {
 	if v := os.Getenv("WOW_LLM_BASE_URL"); v != "" {
 		cfg.LLM.BaseURL = v
+	}
+	if v := os.Getenv("WOW_LLM_MCP_LISTEN"); v != "" {
+		cfg.MCP.Listen = v
 	}
 	if v := os.Getenv("WOW_LLM_MODEL"); v != "" {
 		cfg.LLM.Model = v

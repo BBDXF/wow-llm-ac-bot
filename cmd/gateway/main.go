@@ -150,11 +150,11 @@ func main() {
 		log.Println("gateway: no database.dsn configured, lookup_quest/lookup_item tools are disabled")
 	}
 
-	if cfg.SOAP.Enabled {
+	if cfg.SOAP.Enabled && cfg.MCP.AllowSOAP {
 		soapClient := soap.NewClient(cfg.SOAP.URL, cfg.SOAP.Username, cfg.SOAP.Password())
 		mcpserver.RegisterSOAPTools(mcpSrv, soapClient)
 	} else {
-		log.Println("gateway: soap.enabled is false, bot_exec_command/bot_inspect tools are disabled")
+		log.Println("gateway: bot_exec_command/bot_inspect are not registered (need soap.enabled and mcp.allow_soap, both off by default)")
 	}
 
 	{

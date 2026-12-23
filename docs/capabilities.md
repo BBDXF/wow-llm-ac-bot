@@ -74,7 +74,7 @@ title: "当前支持的功能清单"
 | `bot_say(botId, text)` | ✅ | 无(只要 bridge 已连接) |
 | `bot_query_profile(botId)` | ⚠️ | 无 |
 | `list_active_bots()` | ⚠️ | 无 |
-| `bot_exec_command(botName, command)` | ⚠️ | `soap.enabled: true` + AC 侧 `SOAP.Enabled = 1`,未开启时该工具**不会注册** |
+| `bot_exec_command(botName, command)` | ⚠️ | 默认**不注册**:需 `mcp.allow_soap: true` + `soap.enabled: true` + AC 侧 `SOAP.Enabled = 1` |
 | `bot_inspect(botName, query)` | ⚠️ | 同上 |
 
 **全局(不需要 `botId`)**:
@@ -83,6 +83,7 @@ title: "当前支持的功能清单"
 |---|---|---|
 | `lookup_quest(questId)` | ✅ | `database.dsn`(或 `WOW_LLM_DB_DSN`),未配置时不注册 |
 | `lookup_item(itemId)` | ✅ | 同上 |
+| `web_search` / `http_get` | ✅ | 无需配置(免 key) |
 
 > 注意:上面这些 MCP 工具只能被你接入的**外部** MCP 客户端调用。内置的 LLM
 > Agent 自己用的是 `bot_say` / `no_action`,以及私聊和小队回复时可用的

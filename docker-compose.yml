@@ -11,12 +11,13 @@ services:
       - "3724:3724"   # auth server (WoW client realmlist)
       - "8085:8085"   # world server
       - "8789:8789"   # web dashboard
-      # - "8788:8788" # MCP endpoint, only if external MCP clients need it
+      # - "8788:8788" # MCP endpoint (no auth!). Also set WOW_LLM_MCP_LISTEN=:8788 below
     environment:
       WOW_LLM_API_KEY: ${WOW_LLM_API_KEY:?set WOW_LLM_API_KEY}
       WOW_LLM_BASE_URL: ${WOW_LLM_BASE_URL:-https://api.openai.com/v1}
       WOW_LLM_MODEL: ${WOW_LLM_MODEL:-gpt-4o-mini}
       WOW_LLM_WEBUI_PASSWORD: ${WOW_LLM_WEBUI_PASSWORD:-wowllm}
+      # WOW_LLM_MCP_LISTEN: ":8788"   # MCP listens on 127.0.0.1 inside the container by default
       REALM_ADDRESS: ${REALM_ADDRESS:-127.0.0.1}
       # First-start game accounts (skipped if they already exist):
       # WOW_PLAYER_ACCOUNTS: player1,player2,player3   (password WOW_ACCOUNT_PASSWORD, default wowllm)

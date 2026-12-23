@@ -13,8 +13,14 @@ bridge:
 mcp:
   # Any MCP client (including external multi-agent setups planned for
   # stage 5) talks to http://<this host>:<listen>/mcp
-  listen: ":8788"
+  # Local only by default: the MCP endpoint has NO authentication. Use ":8788"
+  # (or env WOW_LLM_MCP_LISTEN=:8788) only on a trusted network.
+  listen: "127.0.0.1:8788"
   path: "/mcp"
+  # Also register bot_exec_command / bot_inspect (raw playerbots commands via
+  # SOAP; needs soap.enabled below). Off by default -- they let any MCP client
+  # drive the bots.
+  allow_soap: false
 
 llm:
   base_url: "https://api.openai.com/v1"
