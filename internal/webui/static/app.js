@@ -367,8 +367,8 @@
     switch (e.kind) {
       case 'chat_in': case 'party_in':
         return (e.from || '?') + ' ▸ ' + bot + '：' + (e.text || '');
-      case 'ambient_in': return e.text || '';
-      case 'filtered': return (e.from || '?') + '：' + (e.text || '');
+      case 'ambient_in': return '环境事件 ▸ ' + bot + '：' + (e.text || '');
+      case 'filtered': return (e.from || '?') + ' ▸ ' + bot + '（未交给模型）：' + (e.text || '');
       case 'cooldown_skip': return '该 bot 的环境评论冷却中，未调用模型';
       case 'decision': {
         const parts = ['调用模型 → ' + (e.tool || (e.error ? '失败' : 'reply'))];
@@ -379,7 +379,7 @@
         return parts.join(' · ');
       }
       case 'web_fetch': return (e.error ? '失败：' : '') + (e.text || '') + (e.error ? ' · ' + e.error : '');
-      case 'bot_say': return bot + '：' + (e.text || '');
+      case 'bot_say': return bot + ' ▸ ' + (e.to || '?') + '：' + (e.text || '');
       case 'no_action': return bot + ' 选择不回复';
       case 'delivery': return e.error ? '游戏内投递失败：' + e.error : '已投递到游戏' + (e.text ? ' · ' + e.text : '');
       case 'error': return e.error || e.text || '未知错误';

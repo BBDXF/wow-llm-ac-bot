@@ -99,6 +99,8 @@ type randSource interface {
 // independent of what the model decides (docs/design.md 8.2 point 4), and
 // probability gating for ambient events (8.2.1).
 type Agent struct {
+	lastFrom sync.Map // botGuid -> name of the last player who whispered / spoke to it (dashboard only)
+
 	LLM    llm.Client
 	Bridge Bridge
 
@@ -217,6 +219,7 @@ func (a *Agent) HandleChatEvent(params json.RawMessage) {
 		a.logEvent(eventlog.Entry{Kind: eventlog.KindFiltered, Channel: channelWhisper, BotGuid: ev.BotGuid, From: ev.From, Text: why + ": " + ev.Text})
 		return
 	}
+	a.lastFrom.Store(ev.BotGuid, ev.From)
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindChatIn, Channel: channelWhisper, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
@@ -273,6 +276,7 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 		a.recordPartyLine(ev)
 		return
 	}
+	a.lastFrom.Store(ev.BotGuid, ev.From)
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindPartyIn, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 	prior := a.recordPartyLine(ev)
 
@@ -506,7 +510,7 @@ func (a *Agent) decideInner(ctx context.Context, botGuid uint32, userMessage, fa
 			}
 			a.recordBotPartySay(botGuid, name, text)
 		}
-		a.logEvent(eventlog.Entry{Kind: eventlog.KindBotSay, Channel: channel, BotGuid: botGuid, Text: text})
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindBotSay, Channel: channel, BotGuid: botGuid, To: a.replyTarget(botGuid, channel), Text: text})
 		return nil
 	default:
 		// Defensive: the model chose something outside the two tools we
@@ -693,4 +697,18 @@ func truncateRunes(s string, n int) string {
 		return s
 	}
 	return string(r[:n]) + " …(truncated)"
+}
+
+// replyTarget says who a reply on this channel is for, for the dashboard.
+func (a *Agent) replyTarget(botGuid uint32, channel string) string {
+	switch channel {
+	case channelWhisper:
+		if v, ok := a.lastFrom.Load(botGuid); ok {
+			return v.(string)
+		}
+		return ""
+	case channelParty:
+		return "队伍"
+	}
+	return "周围"
 }
