@@ -993,3 +993,12 @@ select.input { cursor: pointer; }
 .players { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border-soft); }
 .players-title { font-weight: 600; color: var(--accent); }
 .player { background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--text-dim); }
+
+.online { max-width: 980px; margin: 0 auto; padding: 8px 14px; }
+.online-h { font-size: 14px; margin: 16px 0 6px; color: var(--accent); }
+.online-n { color: var(--text-dim); font-weight: 400; }
+.olist { border: 1px solid var(--border-soft); border-radius: var(--radius); background: var(--panel); }
+.olist .hint { padding: 10px 14px; margin: 0; }
+.orow { display: grid; grid-template-columns: 140px 64px 1fr 110px 120px; gap: 10px; padding: 6px 14px; border-bottom: 1px solid var(--border-soft); font-size: 13px; }
+.orow:last-child { border-bottom: 0; }
+.oc-0 { font-weight: 600; } .oc-1, .oc-3, .oc-4 { color: var(--text-dim); }

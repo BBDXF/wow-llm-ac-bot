@@ -683,27 +683,20 @@
 
   // ---------- 在线 Bot ----------
 
-  // 在线真人（需要 database.dsn；没有数据库时返回空，整条隐藏）
+  // 在线角色：玩家（需要 database.dsn）+ LLM Bot（来自 bridge）
   const MAP_NAMES = { 0: '东部王国', 1: '卡利姆多', 530: '外域', 571: '诺森德' };
+  let playerState = { list: null, error: null };
 
   async function pollPlayers() {
-    const bar = $('#playersBar');
     try {
       const res = await fetch('/api/players');
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const list = await res.json();
-      bar.textContent = '';
-      if (!Array.isArray(list) || list.length === 0) { bar.hidden = true; return; }
-      bar.hidden = false;
-      bar.append(el('span', 'players-title', '在线玩家 ' + list.length));
-      for (const p of list) {
-        const t = p.name + ' · ' + p.level + '级 ' + (CLASS_NAMES[p.class] || '') + ' · ' + (RACE_NAMES[p.race] || '') +
-          ' · ' + (MAP_NAMES[p.map] || '地图 ' + p.map) + ' · 账号 ' + p.account;
-        bar.append(el('span', 'player', t));
-      }
-    } catch (_) {
-      bar.hidden = true;
+      playerState = { list: Array.isArray(list) ? list : [], error: null };
+    } catch (err) {
+      playerState = { list: playerState.list, error: err.message || String(err) };
     }
+    renderOnline();
   }
 
   async function pollBots() {
@@ -723,80 +716,70 @@
     } catch (err) {
       botState = { list: botState.list, error: err.message || String(err), at: Date.now() };
     }
-    renderBots();
+    renderOnline();
   }
 
-  function renderBots() {
+  // 一行 = 若干列，列固定：名字 | 等级 | 种族职业 | 其他信息
+  function orow(cols) {
+    const r = el('div', 'orow');
+    cols.forEach((c, i) => r.append(el('span', 'oc oc-' + i, c)));
+    return r;
+  }
+
+  function renderOnline() {
+    const players = playerState.list || [];
+    const bots = botState.list || [];
+
+    // 汇总
+    let tank = 0, heal = 0, dps = 0;
+    for (const b of bots) { if (b.isTank) tank++; if (b.isHealer) heal++; if (b.isDps) dps++; }
+    const sum = ['在线玩家 ' + players.length, 'LLM Bot ' + bots.length];
+    if (bots.length) sum.push('坦克 ' + tank + ' · 治疗 ' + heal + ' · 输出 ' + dps);
+    $('#botsCount').textContent = sum.join('  |  ');
+    $('#playersN').textContent = players.length ? '(' + players.length + ')' : '';
+    $('#botsN').textContent = bots.length ? '(' + bots.length + ')' : '';
+
+    // 玩家列表
+    const pl = $('#playersList');
+    pl.textContent = '';
+    if (playerState.error) {
+      pl.append(el('p', 'hint', '读取失败：' + playerState.error));
+    } else if (players.length === 0) {
+      pl.append(el('p', 'hint', playerState.list === null ? '加载中…' : '暂无在线玩家（需要配置 database.dsn）。'));
+    }
+    for (const p of players) {
+      pl.append(orow([
+        p.name, 'Lv.' + p.level,
+        (RACE_NAMES[p.race] || '') + ' ' + (CLASS_NAMES[p.class] || ''),
+        MAP_NAMES[p.map] || '地图 ' + p.map,
+        '账号 ' + p.account,
+      ]));
+    }
+
+    // Bot 列表
     const grid = $('#botsGrid');
     const empty = $('#botsEmpty');
-    const badge = $('#botsBadge');
     grid.textContent = '';
-
-    const list = botState.list;
-    if (botState.error) {
-      empty.hidden = false;
-      empty.textContent = '';
-      empty.append(
-        el('p', 'empty-title', '拿不到 Bot 列表'),
-        el('p', null, botState.error),
-        el('p', 'hint', 'AC 未连接（或 bridge 无响应）时接口会返回 502。确认顶栏「AC 已连接」为绿色后点「刷新」重试。'),
-      );
-      $('#botsCount').textContent = '';
-      badge.hidden = true;
-      return;
-    }
-
-    if (list === null) {
-      // 还没加载过
-      empty.hidden = false;
-      empty.textContent = '';
-      empty.append(el('p', 'empty-title', '加载中…'), el('p', null, '正在向 bridge 查询在线 bot…'));
-      $('#botsCount').textContent = '';
-      badge.hidden = true;
-      return;
-    }
-
-    if (list.length === 0) {
-      empty.hidden = false;
-      empty.textContent = '';
-      empty.append(
-        el('p', 'empty-title', '没有在线的 bot'),
-        el('p', null, '确认 AC 已连接、mod-llm-bridge 已上线，并且 bot 角色已经登录。'),
-      );
-      $('#botsCount').textContent = '';
-      badge.hidden = true;
-      return;
-    }
-
     empty.hidden = true;
-    $('#botsCount').textContent = '共 ' + list.length + ' 个';
-    badge.hidden = false;
-    badge.textContent = String(list.length);
-
-    for (const b of list) {
-      const card = el('div', 'botcard');
-      const top = el('div', 'botcard-top');
-      top.append(el('span', 'botcard-name', b.name || 'bot ' + (b.botGuid ?? '?')));
-      if (b.level) top.append(el('span', 'botcard-level', 'Lv.' + b.level));
-      card.append(top);
-
-      const sub = el('div', 'botcard-sub');
-      const bits = [];
-      if (b.race !== undefined) bits.push(RACE_NAMES[b.race] || '种族 ' + b.race);
-      if (b.class !== undefined) bits.push(CLASS_NAMES[b.class] || '职业 ' + b.class);
-      if (b.gender !== undefined) bits.push(Number(b.gender) === 0 ? '男' : '女');
-      sub.textContent = bits.join(' · ') || '—';
-      card.append(sub);
-
-      card.append(el('div', 'botcard-guid', 'guid ' + (b.botGuid ?? '?')));
-
-      const roles = el('div', 'botcard-roles');
-      if (b.isTank) roles.append(el('span', 'role role-tank', '坦克'));
-      if (b.isHealer) roles.append(el('span', 'role role-healer', '治疗'));
-      if (b.isDps) roles.append(el('span', 'role role-dps', '输出'));
-      if (roles.children.length) card.append(roles);
-
-      grid.append(card);
+    if (botState.error) {
+      grid.append(el('p', 'hint', '拿不到 Bot 列表：' + botState.error + '（AC 未连接时会返回 502，确认顶栏「AC 已连接」后点刷新）'));
+    } else if (botState.list === null) {
+      grid.append(el('p', 'hint', '加载中…'));
+    } else if (bots.length === 0) {
+      grid.append(el('p', 'hint', '没有启用 LLM 的在线 bot：确认 AC 已连接、bot 已登录并已入队。'));
+    }
+    for (const b of bots) {
+      const roles = [];
+      if (b.isTank) roles.push('坦克');
+      if (b.isHealer) roles.push('治疗');
+      if (b.isDps) roles.push('输出');
+      grid.append(orow([
+        b.name || 'bot ' + (b.botGuid ?? '?'),
+        b.level ? 'Lv.' + b.level : '',
+        (RACE_NAMES[b.race] || '') + ' ' + (CLASS_NAMES[b.class] || '') + (b.gender !== undefined ? ' · ' + (Number(b.gender) === 0 ? '男' : '女') : ''),
+        roles.join('/'),
+        'guid ' + (b.botGuid ?? '?'),
+      ]));
     }
   }
 

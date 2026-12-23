@@ -30,7 +30,7 @@
 <nav class="tabs" id="tabs" aria-label="视图">
   <button class="tab is-active" data-view="conversations" type="button">交互记录</button>
   <button class="tab" data-view="logs" type="button">Gateway 日志</button>
-  <button class="tab" data-view="bots" type="button">在线 Bot<span class="tab-badge" id="botsBadge" hidden></span></button>
+  <button class="tab" data-view="bots" type="button">在线角色</button>
   <button class="tab" data-view="settings" type="button">设置</button>
 </nav>
 
@@ -91,9 +91,13 @@
       <button class="btn btn-ghost" id="botsRefresh" type="button">刷新</button>
     </div>
     <div class="scroll">
-      <div class="players" id="playersBar" hidden></div>
-      <div class="botgrid" id="botsGrid"></div>
-      <div class="empty" id="botsEmpty" hidden></div>
+      <div class="online">
+        <h2 class="online-h">在线玩家 <span class="online-n" id="playersN"></span></h2>
+        <div class="olist" id="playersList"></div>
+        <h2 class="online-h">LLM Bot <span class="online-n" id="botsN"></span></h2>
+        <div class="olist" id="botsGrid"></div>
+        <div class="empty" id="botsEmpty" hidden></div>
+      </div>
     </div>
   </section>
 
