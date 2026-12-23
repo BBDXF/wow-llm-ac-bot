@@ -29,6 +29,7 @@
     session_reset: 'system', trade_decision: 'system',
     cooldown_skip: 'system', filtered: 'system',
     delivery: 'reply',
+    decision: 'process', web_fetch: 'process',
   };
 
   const CHANNEL_LABEL = { whisper: '悄悄话', party: '队伍', say: '普通说话', ambient: '环境' };
@@ -129,15 +130,13 @@
     pollError: false,
     lastStatus: null,
     // 对话过滤
-    conv: { q: '', bot: '', channel: '', groups: { human: true, reply: true, silent: true, error: true, system: true } },
-    decQ: '',
+    conv: { q: '', bot: '', channel: '', groups: { human: true, reply: true, process: true, silent: true, error: true, system: true } },
     logFilter: '',
     logPaused: false,
   };
 
   const events = [];            // 事件缓冲（含 _decision 关联）
   let lastEventId = 0;
-  const pendingDecision = new Map(); // botGuid -> 最近一条 decision
   const seenBots = new Map();   // guid -> botName
   let convFilterSig = '';       // bot 下拉刷新用的签名
 
@@ -281,18 +280,6 @@
   function ingestEvents(list) {
     for (const e of list) {
       if (!e || typeof e.id !== 'number') continue;
-      // 决策关联：同一 botGuid 上，紧随其后的 bot_say / no_action / error
-      // 挂上最近一条 decision。一条 decision 恰好对应一个结果事件，消费掉，
-      // 避免旧 decision 被后来的无关事件再次挂上。
-      if (e.kind === 'decision') {
-        pendingDecision.set(String(e.botGuid), e);
-      } else if (e.kind === 'bot_say' || e.kind === 'no_action' || e.kind === 'error') {
-        const d = pendingDecision.get(String(e.botGuid));
-        if (d) {
-          e._decision = d;
-          pendingDecision.delete(String(e.botGuid));
-        }
-      }
       if (e.botGuid) {
         seenBots.set(String(e.botGuid), e.botName || seenBots.get(String(e.botGuid)) || '');
       }
@@ -326,231 +313,91 @@
     updateConvEmpty();
   }
 
-  // ---------- 对话视图 ----------
+  // ---------- 交互记录视图 ----------
+  // 一行一条，列固定：时间 | bot | 渠道 | 阶段 | 内容。
+  // 一次交互的完整过程按时间顺序依次出现：
+  //   收到 → (过滤/冷却) → 模型 → 查询* → 回复/沉默/错误 → 投递
+  // 「模型」行可点开，看 system prompt / user message / 模型的选择。
 
-  function convFiltersActive() {
-    const c = state.conv;
-    return c.q !== '' || c.bot !== '' || c.channel !== '' ||
-      Object.values(c.groups).some((v) => !v);
-  }
-
-  function kindVisible(e) {
-    const g = KIND_GROUP[e.kind];
-    if (g === undefined) return true;
-    return state.conv.groups[g] === true;
-  }
+  const STAGE = {
+    chat_in: ['收到', 'in'], party_in: ['收到', 'in'], ambient_in: ['事件', 'in'],
+    filtered: ['过滤', 'skip'], cooldown_skip: ['冷却', 'skip'],
+    decision: ['模型', 'proc'], web_fetch: ['查询', 'proc'],
+    bot_say: ['回复', 'say'], no_action: ['沉默', 'skip'],
+    delivery: ['投递', 'ok'], error: ['错误', 'err'],
+    session_reset: ['重置', 'sys'], trade_decision: ['交易', 'sys'],
+  };
 
   function convMatches(e) {
     const c = state.conv;
     if (c.bot && String(e.botGuid) !== c.bot) return false;
     if (c.channel && (e.channel || '') !== c.channel) return false;
     if (c.q) {
-      const d = e._decision;
-      const hay = [
-        e.text, e.error, e.from, e.botName, e.tool,
-        d && d.systemPrompt, d && d.userMessage,
-      ].join('\n').toLowerCase();
+      const hay = [e.text, e.error, e.from, e.botName, e.tool, e.systemPrompt, e.userMessage]
+        .join('\n').toLowerCase();
       if (!hay.includes(c.q)) return false;
     }
     return true;
   }
 
-  function buildRow(e) {
-    const row = el('div', 'ev');
-    row.dataset.id = e.id;
-
-    if (e.kind === 'session_reset') {
-      row.classList.add('ev-divider');
-      row.append(el('span', 'divider-pill', '⟲ 会话已重置' + (e.botName ? ' · ' + e.botName : '')));
-      return row;
-    }
-
-    const meta = el('div', 'ev-meta');
-    meta.append(el('span', 'ev-time', fmtTime(e.time)));
-    const isBotSide = e.kind === 'bot_say' || e.kind === 'no_action' ||
-      e.kind === 'error' || e.kind === 'trade_decision';
-    const name = isBotSide
-      ? (e.botName || 'bot ' + e.botGuid)
-      : (e.from || '未知');
-    meta.append(el('span', 'ev-name', name));
-    if (e.channel && CHANNEL_LABEL[e.channel]) {
-      meta.append(el('span', 'badge badge-' + e.channel, CHANNEL_LABEL[e.channel]));
-    }
-    if (e.kind === 'trade_decision') {
-      meta.append(el('span', 'badge badge-trade', '交易'));
-    }
-    meta.append(el('span', 'ev-kind', e.kind));
-
-    if (e.kind === 'chat_in' || e.kind === 'party_in' || e.kind === 'ambient_in') {
-      // 玩家消息：左对齐，头像 + 气泡
-      row.classList.add('ev-human');
-      const side = el('div', 'ev-side');
-      const col = el('div', 'ev-col');
-      side.append(avatar(name));
-      col.append(meta, bubble(e.text || '(空消息)'));
-      side.append(col);
-      row.append(side);
-      return row;
-    }
-
-    if (e.kind === 'bot_say') {
-      row.classList.add('ev-reply');
-      const col = el('div', 'ev-col');
-      col.append(meta, bubble(e.text || '(空回复)'));
-      row.append(col);
-      addTrace(row, e);
-      return row;
-    }
-
-    if (e.kind === 'no_action') {
-      row.classList.add('ev-silent');
-      const s = el('div', 'silence');
-      s.append(el('span', 'silence-dot'),
-        el('span', null, '沉默'),
-        el('span', 'ev-time', fmtTime(e.time)),
-        el('span', 'ev-name', e.botName || 'bot ' + e.botGuid));
-      row.append(s);
-      addTrace(row, e);
-      return row;
-    }
-
-    if (e.kind === 'error') {
-      row.classList.add('ev-error');
-      row.append(meta);
-      const box = el('div', 'errbox');
-      box.append(el('div', 'errbox-label', '错误'), el('div', null, e.error || e.text || '未知错误'));
-      row.append(box);
-      addTrace(row, e);
-      return row;
-    }
-
-    if (e.kind === 'delivery') {
-      // AC 对 bot.say 的投递回执：失败时红色，便于定位"gateway 说了但游戏里没看到"
-      const ok = !e.error;
-      row.classList.add(ok ? 'ev-silent' : 'ev-error');
-      if (ok) {
-        const s = el('div', 'silence');
-        s.append(el('span', 'silence-dot'), el('span', null, '已投递到游戏'),
-          el('span', 'ev-time', fmtTime(e.time)), el('span', 'ev-name', e.text || ''));
-        row.append(s);
-      } else {
-        row.append(meta);
-        const box = el('div', 'errbox');
-        box.append(el('div', 'errbox-label', '游戏内投递失败'), el('div', null, e.error));
-        row.append(box);
+  // 内容列的文字。
+  function rowText(e) {
+    const bot = e.botName || 'bot ' + e.botGuid;
+    switch (e.kind) {
+      case 'chat_in': case 'party_in':
+        return (e.from || '?') + ' ▸ ' + bot + '：' + (e.text || '');
+      case 'ambient_in': return e.text || '';
+      case 'filtered': return (e.from || '?') + '：' + (e.text || '');
+      case 'cooldown_skip': return '该 bot 的环境评论冷却中，未调用模型';
+      case 'decision': {
+        const parts = ['调用模型 → ' + (e.tool || (e.error ? '失败' : 'reply'))];
+        const lat = fmtLatency(e.latencyMs);
+        if (lat) parts.push(lat);
+        const n = estPromptTokens(e);
+        if (n > 0) parts.push('提示词约 ' + n + ' token');
+        return parts.join(' · ');
       }
-      return row;
+      case 'web_fetch': return (e.error ? '失败：' : '') + (e.text || '') + (e.error ? ' · ' + e.error : '');
+      case 'bot_say': return bot + '：' + (e.text || '');
+      case 'no_action': return bot + ' 选择不回复';
+      case 'delivery': return e.error ? '游戏内投递失败：' + e.error : '已投递到游戏' + (e.text ? ' · ' + e.text : '');
+      case 'error': return e.error || e.text || '未知错误';
+      case 'session_reset': return (e.botName ? e.botName + '：' : '') + (e.text || '会话已重置');
+      default: return e.text || e.tool || '';
     }
-
-    if (e.kind === 'cooldown_skip' || e.kind === 'filtered') {
-      row.classList.add('ev-divider');
-      const label = e.kind === 'filtered' ? '已过滤' : '冷却跳过';
-      row.append(el('span', 'divider-pill', label + ' · ' + (e.botName || 'bot ' + e.botGuid) + (e.text ? ' · ' + e.text : '')));
-      return row;
-    }
-
-    // trade_decision 及其它
-    row.classList.add('ev-reply');
-    const col = el('div', 'ev-col');
-    col.append(meta, bubble(e.text || e.tool || '(无内容)'));
-    row.append(col);
-    return row;
   }
 
-  function avatar(name) {
-    const a = el('div', 'avatar');
-    a.setAttribute('aria-hidden', 'true');
-    a.textContent = (name || '?').trim().charAt(0).toUpperCase() || '?';
-    return a;
-  }
-
-  function bubble(text) {
-    return el('div', 'bubble', text);
-  }
-
-  // 给 bot_say / no_action / error 行挂决策 trace：
-  //   · 常显一行摘要：→ 工具 · 耗时 · 提示词 token 估算
-  //   · 「模型看到了什么」展开区：人设与规则 / 消息上下文 / 模型的选择
-  function addTrace(row, e) {
-    const d = e._decision;
-    if (!d) return;
-    row.append(traceSummary(d));
-    const trace = buildTrace(d, e);
-    trace.hidden = true;
-    const btn = el('button', 'trace-toggle', '模型看到了什么');
-    btn.type = 'button';
-    btn.setAttribute('aria-expanded', 'false');
-    btn.addEventListener('click', () => {
-      trace.hidden = !trace.hidden;
-      btn.setAttribute('aria-expanded', String(!trace.hidden));
-      btn.textContent = trace.hidden ? '模型看到了什么' : '收起';
-    });
-    row.append(btn, trace);
-  }
-
-  // token 粗算：中文约一字一 token、英文约四字符一 token，取 chars/3。
   function estPromptTokens(d) {
     return Math.round(((d.systemPrompt || '').length + (d.userMessage || '').length) / 3);
   }
 
-  function traceSummary(d) {
-    const line = el('div', 'trace-summary');
-    line.append(el('span', null, '→ ' + (d.tool || (d.error ? '失败' : 'reply'))));
-    const lat = fmtLatency(d.latencyMs);
-    if (lat) line.append(el('span', 'trace-sep', '·'), el('span', null, lat));
-    const n = estPromptTokens(d);
-    if (n > 0) line.append(el('span', 'trace-sep', '·'), el('span', null, '提示词约 ' + n + ' token'));
-    // 开头已是「失败」时不再重复标记。
-    if (d.error && d.tool) line.append(el('span', 'trace-sep', '·'), el('span', 'trace-fail', '失败'));
-    return line;
-  }
-
-  const TRACE_TITLE_SYSTEM = '人设与规则（system prompt）';
-  const TRACE_TITLE_USER = '这条消息的上下文（user message，含队伍历史/触发内容）';
-  const TRACE_TITLE_CHOICE = '模型的选择（说话 / 保持沉默 / 失败原因）';
-
-  function buildTrace(d, e) {
-    const t = el('div', 'trace');
-    t.append(el('div', 'trace-hint', '回复奇怪、沉默或报错时，看模型实际收到了什么。'));
-
-    const meta = el('div', 'trace-meta');
-    meta.append(el('span', 'trace-tool', d.tool || 'reply'));
-    const lat = fmtLatency(d.latencyMs);
-    if (lat) meta.append(el('span', null, '耗时 ' + lat));
-    meta.append(el('span', 'trace-id', '#' + d.id));
-    t.append(meta);
-
-    const sp = traceBlock(TRACE_TITLE_SYSTEM, d.systemPrompt);
-    if (sp) t.append(sp);
-    const um = traceBlock(TRACE_TITLE_USER, d.userMessage);
-    if (um) t.append(um);
-    t.append(buildChoiceBlock(d, e.kind, e.text, e.error));
-    return t;
-  }
-
-  // 「模型的选择」块：kind 是结果行的种类（error / bot_say / no_action），
-  // 失败原因优先取结果行上的 error，其次 decision 自带的。
-  function buildChoiceBlock(d, kind, text, errText) {
-    const b = el('div', 'trace-block');
-    const head = el('div', 'trace-block-head');
-    head.append(el('span', null, TRACE_TITLE_CHOICE));
-    b.append(head);
-    const body = el('div', 'trace-choice');
-    if (kind === 'error') {
-      body.append(el('span', 'trace-choice-kind trace-choice-fail', '失败'));
-      body.append(el('span', 'trace-choice-err', errText || d.error || '（无错误信息）'));
-    } else if (kind === 'no_action') {
-      body.append(el('span', 'trace-choice-kind', '保持沉默（no_action）'));
-    } else if (kind === 'bot_say') {
-      body.append(el('span', 'trace-choice-kind', '说话（bot_say）'));
-      if (text) body.append(el('span', 'trace-choice-text', text));
-    } else {
-      // 只有 decision、还没有结果行（或未知 kind）：按 decision 自身展示。
-      body.append(el('span', 'trace-choice-kind', d.error ? '失败' : (d.tool || '—')));
-      if (d.error) body.append(el('span', 'trace-choice-err', d.error));
+  function buildRow(e) {
+    const st = STAGE[e.kind] || [e.kind, 'sys'];
+    const row = el('div', 'ln ln-' + st[1] + (e.error && e.kind !== 'error' ? ' ln-fail' : ''));
+    row.dataset.id = e.id;
+    const main = el('div', 'ln-main');
+    main.append(
+      el('span', 'ln-time', fmtTime(e.time)),
+      el('span', 'ln-bot', e.botGuid ? (e.botName || 'bot ' + e.botGuid) : ''),
+      el('span', 'ln-ch', CHANNEL_LABEL[e.channel] || ''),
+      el('span', 'ln-stage', st[0]),
+      el('span', 'ln-text', rowText(e)),
+    );
+    row.append(main);
+    if (e.kind === 'decision' && (e.systemPrompt || e.userMessage)) {
+      const body = el('div', 'ln-detail');
+      body.hidden = true;
+      body.append(el('div', 'trace-hint', '模型实际收到的内容；回复奇怪、沉默或报错时看这里。'));
+      const sp = traceBlock('人设与规则（system prompt）', e.systemPrompt);
+      if (sp) body.append(sp);
+      const um = traceBlock('这条消息的上下文（user message，含队伍历史/触发内容）', e.userMessage);
+      if (um) body.append(um);
+      if (e.error) body.append(el('div', 'dec-error', e.error));
+      main.classList.add('ln-click');
+      main.addEventListener('click', () => { body.hidden = !body.hidden; row.classList.toggle('is-open', !body.hidden); });
+      row.append(body);
     }
-    b.append(body);
-    return b;
+    return row;
   }
 
   function traceBlock(title, text) {
@@ -563,30 +410,19 @@
   }
 
   function renderNewEvents(list) {
-    if (state.view === 'conversations') {
-      const scrollEl = $('#convScroll');
-      const stick = atBottom(scrollEl);
-      const frag = document.createDocumentFragment();
-      let added = 0;
-      for (const e of list) {
-        if (e.kind === 'decision') continue; // decision 只作为 trace 出现
-        if (!kindVisible(e) || !convMatches(e)) continue;
-        frag.append(buildRow(e));
-        added++;
-      }
-      if (added) {
-        $('#convList').append(frag);
-        if (stick) scrollEl.scrollTop = scrollEl.scrollHeight;
-      }
+    if (state.view !== 'conversations') return;
+    const scrollEl = $('#convScroll');
+    const stick = atBottom(scrollEl);
+    const frag = document.createDocumentFragment();
+    let added = 0;
+    for (const e of list) {
+      if (!kindVisible(e) || !convMatches(e)) continue;
+      frag.append(buildRow(e));
+      added++;
     }
-    if (state.view === 'decisions') {
-      for (const e of list) {
-        if (e.kind === 'decision' && decMatches(e)) {
-          $('#decList').append(buildDecisionCard(e));
-        }
-      }
-      updateDecCount();
-      updateDecEmpty();
+    if (added) {
+      $('#convList').append(frag);
+      if (stick) scrollEl.scrollTop = scrollEl.scrollHeight;
     }
   }
 
@@ -595,7 +431,6 @@
     listEl.textContent = '';
     const frag = document.createDocumentFragment();
     for (const e of events) {
-      if (e.kind === 'decision') continue;
       if (!kindVisible(e) || !convMatches(e)) continue;
       frag.append(buildRow(e));
     }
@@ -603,6 +438,18 @@
     updateConvEmpty();
     const scrollEl = $('#convScroll');
     scrollEl.scrollTop = scrollEl.scrollHeight;
+  }
+
+  function convFiltersActive() {
+    const c = state.conv;
+    return c.q !== '' || c.bot !== '' || c.channel !== '' ||
+      Object.values(c.groups).some((v) => !v);
+  }
+
+  function kindVisible(e) {
+    const g = KIND_GROUP[e.kind];
+    if (g === undefined) return true;
+    return state.conv.groups[g] === true;
   }
 
   function updateConvEmpty() {
@@ -669,75 +516,6 @@
     }
   }
 
-  // ---------- 决策记录视图 ----------
-
-  function decMatches(e) {
-    if (!state.decQ) return true;
-    const hay = [e.tool, e.botName, e.botGuid, e.error, e.systemPrompt, e.userMessage]
-      .join('\n').toLowerCase();
-    return hay.includes(state.decQ);
-  }
-
-  function buildDecisionCard(e) {
-    const card = el('div', 'dec');
-    card.dataset.id = e.id;
-
-    const head = el('button', 'dec-head');
-    head.type = 'button';
-    head.append(
-      el('span', 'dec-time', fmtTime(e.time)),
-      el('span', 'dec-name', e.botName || 'bot ' + e.botGuid),
-      el('span', 'trace-tool', e.tool || 'reply'),
-    );
-    if (e.latencyMs) head.append(el('span', null, fmtLatency(e.latencyMs)));
-    if (e.error) head.append(el('span', 'badge', '失败'));
-    const preview = e.userMessage || e.text || '';
-    if (preview) head.append(el('span', 'dec-preview', preview.replace(/\s+/g, ' ').slice(0, 120)));
-    head.append(el('span', 'dec-arrow', '▾'));
-
-    const body = el('div', 'dec-body');
-    body.hidden = true;
-    if (e.error) body.append(el('div', 'dec-error', e.error));
-    const sp = traceBlock(TRACE_TITLE_SYSTEM, e.systemPrompt);
-    if (sp) body.append(sp);
-    const um = traceBlock(TRACE_TITLE_USER, e.userMessage);
-    if (um) body.append(um);
-    const kind = e.error ? 'error' : (e.tool === 'no_action' ? 'no_action' : 'bot_say');
-    body.append(buildChoiceBlock(e, kind, '', e.error));
-    if (!sp && !um && !e.error) {
-      body.append(el('div', 'dec-error', '（这条 decision 没有携带 prompt 内容）'));
-    }
-
-    head.addEventListener('click', () => {
-      body.hidden = !body.hidden;
-      head.querySelector('.dec-arrow').textContent = body.hidden ? '▾' : '▴';
-    });
-
-    card.append(head, body);
-    return card;
-  }
-
-  function renderDecisions() {
-    const listEl = $('#decList');
-    listEl.textContent = '';
-    const frag = document.createDocumentFragment();
-    for (const e of events) {
-      if (e.kind === 'decision' && decMatches(e)) frag.append(buildDecisionCard(e));
-    }
-    listEl.append(frag);
-    updateDecCount();
-    updateDecEmpty();
-  }
-
-  function updateDecCount() {
-    const n = events.filter((e) => e.kind === 'decision' && decMatches(e)).length;
-    $('#decCount').textContent = n ? n + ' 条决策' : '';
-  }
-
-  function updateDecEmpty() {
-    const n = events.filter((e) => e.kind === 'decision').length;
-    $('#decEmpty').hidden = !(n === 0 || $('#decList').children.length === 0);
-  }
 
   // ---------- Gateway 日志视图 ----------
 
@@ -1133,7 +911,6 @@
       sec.classList.toggle('is-active', sec.id === 'view-' + name);
     }
     if (name === 'conversations') renderConversations();
-    if (name === 'decisions') renderDecisions();
     if (name === 'logs') renderLogs();
     if (name === 'bots' && (!botState.list || Date.now() - botState.at > BOTS_TTL_MS)) {
       pollBots();
@@ -1168,11 +945,6 @@
     bindConfigForm();
 
     $('#botsRefresh').addEventListener('click', () => pollBots());
-
-    $('#decSearch').addEventListener('input', debounce(() => {
-      state.decQ = $('#decSearch').value.trim().toLowerCase();
-      renderDecisions();
-    }, 150));
 
     // 标签页隐藏时暂停轮询，回来立即补一轮
     document.addEventListener('visibilitychange', () => {

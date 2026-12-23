@@ -28,8 +28,7 @@
 <div class="alerts" id="alerts" hidden></div>
 
 <nav class="tabs" id="tabs" aria-label="视图">
-  <button class="tab is-active" data-view="conversations" type="button">对话</button>
-  <button class="tab" data-view="decisions" type="button">决策记录</button>
+  <button class="tab is-active" data-view="conversations" type="button">交互记录</button>
   <button class="tab" data-view="logs" type="button">Gateway 日志</button>
   <button class="tab" data-view="bots" type="button">在线 Bot<span class="tab-badge" id="botsBadge" hidden></span></button>
   <button class="tab" data-view="settings" type="button">设置</button>
@@ -52,6 +51,7 @@
       </select>
       <div class="kindtoggles" id="kindToggles" role="group" aria-label="按类型过滤">
         <button class="ktoggle is-on" data-group="human" type="button">玩家消息</button>
+        <button class="ktoggle is-on" data-group="process" type="button">过程</button>
         <button class="ktoggle is-on" data-group="reply" type="button">Bot 回复</button>
         <button class="ktoggle is-on" data-group="silent" type="button">沉默</button>
         <button class="ktoggle is-on" data-group="error" type="button">错误</button>
@@ -63,21 +63,6 @@
       <div class="empty" id="convEmpty" hidden>
         <p class="empty-title">还没有事件</p>
         <p>确认 AC 已连接，并在游戏里给 bot 发悄悄话，或在队伍里说话。</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ 决策记录 ═══════════ -->
-  <section class="view" id="view-decisions">
-    <div class="toolbar">
-      <input type="search" id="decSearch" class="input input-search" placeholder="搜索 prompt、工具、bot…" autocomplete="off">
-      <span class="toolbar-count" id="decCount"></span>
-    </div>
-    <div class="scroll" id="decScroll">
-      <div id="decList"></div>
-      <div class="empty" id="decEmpty" hidden>
-        <p class="empty-title">还没有决策记录</p>
-        <p>每次模型调用（决定回复、沉默或失败）都会在这里留下一条 trace，包含完整的 system prompt 和 user message。</p>
       </div>
     </div>
   </section>
