@@ -28,8 +28,16 @@ sed -i -E "s|^Playerbots\.MinRandomBots = .*|Playerbots.MinRandomBots = ${RANDOM
 
 # playerbots' own chatter (preset replies to whispers/party/say, dungeon and
 # trade suggestions, greetings, world/trade-channel broadcasts) would answer
-# the same lines as the LLM. Off by default; WOW_NATIVE_CHAT=1 keeps it.
-# Command handling (follow, co +x, ...) is unaffected. Rewritten on every start.
+# the same lines as the LLM.
+#   * If this image's playerbots has the "llm-nochat" strategy (patched base
+#     image), the Lua script mutes just the LLM-enabled bots, so the rest of
+#     the world keeps chatting: native chatter stays ON by default.
+#   * Otherwise the only switch is global, so it is turned OFF by default.
+# WOW_NATIVE_CHAT=1 / 0 overrides either way. Command handling (follow, co +x,
+# ...) is unaffected. Rewritten on every start.
+if [ -z "${WOW_NATIVE_CHAT:-}" ]; then
+  if grep -q "llm-nochat" ./bin/worldserver 2>/dev/null; then WOW_NATIVE_CHAT=1; else WOW_NATIVE_CHAT=0; fi
+fi
 set_conf() { # key value
   if grep -qE "^Playerbots\\.$1 *=" etc/modules/playerbots.conf; then
     sed -i -E "s|^Playerbots\\.$1 *=.*|Playerbots.$1 = $2|" etc/modules/playerbots.conf
@@ -50,7 +58,7 @@ echo "================ wow-llm-ac-bot ================"
 echo "Web dashboard : http://<host>:8789   user: admin   password: ${WOW_LLM_WEBUI_PASSWORD}"
 echo "Game accounts : ${PLAYER_ACCOUNTS} (password: ${ACCOUNT_PASSWORD}); GM: ${GM_ACCOUNT} (password: ${GM_PASSWORD})"
 echo "Random bots   : ${RANDOM_BOTS} (set WOW_RANDOM_BOTS to change)"
-echo "Native bot chatter: ${NATIVE_CHAT} (WOW_NATIVE_CHAT=1 to keep); auto-trade on item mention: ${WOW_AUTO_TRADE:-1}"
+echo "Native bot chatter: ${NATIVE_CHAT} (WOW_NATIVE_CHAT=1/0 to override; llm-nochat strategy in playerbots: $(grep -q llm-nochat ./bin/worldserver 2>/dev/null && echo yes || echo no)); auto-trade on item mention: ${WOW_AUTO_TRADE:-1}"
 echo "Game realm    : set REALM_ADDRESS to the IP clients use (default 127.0.0.1)"
 if [ -z "${WOW_LLM_API_KEY:-}" ]; then
   echo "WARNING: WOW_LLM_API_KEY is not set -- bots cannot call the model until it is."

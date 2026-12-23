@@ -132,15 +132,44 @@ local function botProfile(bot)
     }
 end
 
+-- Marker strategy "llm-nochat" (added to playerbots by a patch in the base image,
+-- see docs/capabilities.md): while a bot has it, playerbots does not give its own
+-- preset chat replies, because the LLM answers instead. Commands are unaffected.
+-- ResetStrategies (login, group changes, battlegrounds) wipes strategies, so this
+-- is re-asserted whenever the bot is seen. On an image without the patch the
+-- strategy does not exist and every call is a harmless no-op.
+local NOCHAT_STRATEGY = "llm-nochat"
+local STATE_NON_COMBAT = 1
+
+local function setNativeChat(bot, muted)
+    pcall(function()
+        local ai = GetPlayerbotsMgr():GetPlayerbotAI(bot)
+        if ai == nil then
+            return
+        end
+        local has = ai:HasStrategy(NOCHAT_STRATEGY, STATE_NON_COMBAT)
+        if muted and not has then
+            ai:ChangeStrategy("+" .. NOCHAT_STRATEGY, STATE_NON_COMBAT)
+        elseif not muted and has then
+            ai:ChangeStrategy("-" .. NOCHAT_STRATEGY, STATE_NON_COMBAT)
+        end
+    end)
+end
+
 local function enableBot(bot)
     local botGuid = bot:GetGUIDLow()
     -- A (re)joining bot starts with a clean party-chat transcript.
     RpcEmit("bot.event.session_reset", { botGuid = botGuid })
     llmEnabledBots[botGuid] = true
     botGuids[botGuid] = bot:GetGUID()
+    setNativeChat(bot, true)
 end
 
 local function disableBot(botGuid)
+    local bot = resolveBot(botGuid)
+    if bot then
+        setNativeChat(bot, false)
+    end
     llmEnabledBots[botGuid] = nil
     RpcEmit("bot.event.session_reset", { botGuid = botGuid })
 end
@@ -191,6 +220,7 @@ RegisterPlayerEvent(19, function(event, player, msg, Type, lang, receiver)
 
     botGuids[botGuid] = receiver:GetGUID()
     lastWhisperFrom[botGuid] = player:GetName()
+    setNativeChat(receiver, true)
 
     print(string.format("[LlmBridgeBot] whisper from %s to LLM bot %s -> gateway", player:GetName(), receiver:GetName()))
     RpcEmit("bot.event.chat", { botGuid = botGuid, from = player:GetName(), text = msg })
@@ -375,6 +405,7 @@ RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
         local botGuid = member:GetGUIDLow()
         if llmEnabledBots[botGuid] and member ~= player then
             botGuids[botGuid] = member:GetGUID()
+            setNativeChat(member, true)
             local name = string.lower(member:GetName())
             local addressed = string.find(lowerMsg, name, 1, true) ~= nil
             RpcEmit("bot.event.party", {
@@ -443,6 +474,7 @@ local function emitAmbient(bot, kind, detail)
     end
     lastAmbientEmit[botGuid] = now
     botGuids[botGuid] = bot:GetGUID()
+    setNativeChat(bot, true)
     RpcEmit("bot.event.ambient", { botGuid = botGuid, kind = kind, detail = detail or "" })
 end
 

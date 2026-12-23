@@ -62,8 +62,13 @@ local function newPlayer(guid, name, opts)
     return p
 end
 
-local ai = { sayCalls = {}, partyCalls = {}, whisperCalls = {}, inGroup = true, whisperOk = true }
+local ai = { sayCalls = {}, partyCalls = {}, whisperCalls = {}, inGroup = true, whisperOk = true, strategies = {} }
 local function botAIFor() return {
+    HasStrategy = function(_, name, state) return ai.strategies[name] == true end,
+    ChangeStrategy = function(_, spec, state)
+        local sign, name = spec:sub(1, 1), spec:sub(2)
+        ai.strategies[name] = (sign == "+") or nil
+    end,
     Say = function(_, text) ai.sayCalls[#ai.sayCalls + 1] = text; return true end,
     SayToParty = function(_, text) ai.partyCalls[#ai.partyCalls + 1] = text; return ai.inGroup end,
     Whisper = function(_, text, to) ai.whisperCalls[#ai.whisperCalls + 1] = { text, to }; return ai.whisperOk end,
@@ -110,10 +115,13 @@ check(sawHint, "a log line explains why nothing was forwarded")
 -- ---- bot joins the group -> auto-enabled -------------------------------
 groupHooks[1](1, group, bot:GetGUIDLow())
 check(lastEmit("bot.event.session_reset") ~= nil, "joining a group resets the bot's session")
+check(ai.strategies["llm-nochat"] == true, "joining a group adds the llm-nochat strategy (native preset chat replies off)")
+ai.strategies = {} -- playerbots ResetStrategies wipes strategies
 
 playerHooks[20](20, human, "Lyra are you there?", 0, 0, group)
 local ev = lastEmit("bot.event.party")
 check(ev ~= nil and ev.botGuid == 101 and ev.from == "Andy" and ev.addressed == true, "party chat forwarded with addressed=true when the bot is named")
+check(ai.strategies["llm-nochat"] == true, "the strategy is re-asserted after a reset, the next time the bot is seen")
 playerHooks[20](20, human, "anyone for a dungeon?", 0, 0, group)
 check(lastEmit("bot.event.party").addressed == false, "addressed=false when not named")
 
@@ -185,6 +193,7 @@ check(#active == 1 and active[1].botGuid == 101, "list_active returns the enable
 
 -- ---- leaving the group --------------------------------------------------
 groupHooks[3](3, group, bot:GetGUIDLow())
+check(ai.strategies["llm-nochat"] == nil, "leaving the group removes the llm-nochat strategy")
 playerHooks[20](20, human, "still there?", 0, 0, group)
 local before = #emitted
 check(lastEmit("bot.event.party").text ~= "still there?", "after leaving the group the bot no longer receives party chat")
