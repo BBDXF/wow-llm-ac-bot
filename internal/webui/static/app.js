@@ -783,6 +783,36 @@
     }
   }
 
+  async function loadNames() {
+    const box = $('#namesInfo');
+    try {
+      const res = await fetch('/api/botnames');
+      if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
+      const d = await res.json();
+      const i = d.info || {};
+      box.textContent = '现有随机 bot ' + (i.bots ?? 0) + ' 个;名字池 ' + (i.poolRows ?? 0) + ' 条。';
+      $('#namesSample').textContent = (i.sample && i.sample.length) ? '现有名字示例:' + i.sample.join('、') : '';
+      $('#namesRebuild').hidden = !d.canRebuild;
+    } catch (err) {
+      box.textContent = '读取失败:' + (err.message || err) + '(需要配置 database.dsn)';
+    }
+  }
+
+  function bindNames() {
+    $('#namesRebuild').addEventListener('click', async () => {
+      if (!confirm('将删除全部随机 bot 并重建,所有随机 bot 的等级、装备、进度清零;服务器会重启(约几分钟,期间玩家会掉线)。确定吗?')) return;
+      const msg = $('#namesMsg');
+      msg.textContent = '提交中…';
+      try {
+        const res = await fetch('/api/botnames/rebuild', { method: 'POST' });
+        if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
+        msg.textContent = '已开始:服务器 5 秒后关闭、重建 bot 并重新启动,请稍后刷新本页。';
+      } catch (err) {
+        msg.textContent = '失败:' + (err.message || err);
+      }
+    });
+  }
+
   // ---------- 设置 ----------
 
   function showCfgAlert(cls, title, body) {
@@ -980,6 +1010,7 @@
     if (name === 'bots' && (!botState.list || Date.now() - botState.at > BOTS_TTL_MS)) {
       pollBots();
     }
+    if (name === 'bots') loadNames();
   }
 
   // ---------- 轮询 ----------
@@ -1009,7 +1040,8 @@
     bindLogControls();
     bindConfigForm();
 
-    $('#botsRefresh').addEventListener('click', () => pollBots());
+    $('#botsRefresh').addEventListener('click', () => { pollBots(); loadNames(); });
+    bindNames();
 
     // 标签页隐藏时暂停轮询，回来立即补一轮
     document.addEventListener('visibilitychange', () => {

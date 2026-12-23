@@ -106,3 +106,63 @@ func (d *DB) OnlinePlayers(ctx context.Context) ([]Player, error) {
 	}
 	return out, rows.Err()
 }
+
+// BotNameInfo summarises the random-bot name setup for the dashboard.
+type BotNameInfo struct {
+	PoolRows int      `json:"poolRows"` // rows in playerbots_names (the pool the next bot creation draws from)
+	Bots     int      `json:"bots"`     // random-bot characters that exist
+	Sample   []string `json:"sample"`   // a few existing random-bot names
+}
+
+// BotNames reads the pool size and a sample of existing random-bot names.
+func (d *DB) BotNames(ctx context.Context) (BotNameInfo, error) {
+	var info BotNameInfo
+	if err := d.sql.QueryRowContext(ctx, `SELECT COUNT(*) FROM acore_characters.playerbots_names`).Scan(&info.PoolRows); err != nil {
+		return info, err
+	}
+	if err := d.sql.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM acore_characters.characters c JOIN acore_auth.account a ON a.id = c.account
+		 WHERE a.username LIKE 'RNDBOT%'`).Scan(&info.Bots); err != nil {
+		return info, err
+	}
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT c.name FROM acore_characters.characters c JOIN acore_auth.account a ON a.id = c.account
+		 WHERE a.username LIKE 'RNDBOT%' ORDER BY c.guid LIMIT 12`)
+	if err != nil {
+		return info, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return info, err
+		}
+		info.Sample = append(info.Sample, n)
+	}
+	return info, rows.Err()
+}
+
+// ReplaceBotNames empties playerbots_names and refills it with names, spread
+// evenly over the 18 race/gender slots playerbots draws from. This is the one
+// place the package writes; it only touches that table.
+func (d *DB) ReplaceBotNames(ctx context.Context, names []string) error {
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM acore_characters.playerbots_names`); err != nil {
+		return err
+	}
+	stmt, err := tx.PrepareContext(ctx, `INSERT INTO acore_characters.playerbots_names (name_id, name, gender) VALUES (?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+	for i, n := range names {
+		if _, err := stmt.ExecContext(ctx, i, n, i%18); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

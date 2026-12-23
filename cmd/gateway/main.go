@@ -25,6 +25,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -35,6 +36,7 @@ import (
 	"time"
 
 	"github.com/BBDXF/wow-llm-ac-bot/internal/agent"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/botnames"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/bridge"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/config"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
@@ -192,6 +194,25 @@ func main() {
 		webuiSrv.SetLines(logLines)
 		if worldDB != nil {
 			webuiSrv.SetPlayers(func(ctx context.Context) (any, error) { return worldDB.OnlinePlayers(ctx) })
+		}
+		if worldDB != nil {
+			var rebuild func(ctx context.Context) error
+			// One-click image only: the entrypoint exports these two paths.
+			marker, console := os.Getenv("WOW_REBUILD_MARKER"), os.Getenv("WOW_AC_CONSOLE")
+			if marker != "" && console != "" {
+				rebuild = func(ctx context.Context) error {
+					if err := worldDB.ReplaceBotNames(ctx, botnames.Pool()); err != nil {
+						return fmt.Errorf("writing name pool: %w", err)
+					}
+					if err := os.WriteFile(marker, []byte(time.Now().Format(time.RFC3339)+"\n"), 0o644); err != nil {
+						return fmt.Errorf("writing marker: %w", err)
+					}
+					// Graceful stop; the entrypoint sees the marker, deletes the
+					// bots in one run and recreates them in the next.
+					return os.WriteFile(console, []byte("server shutdown 5\n"), 0o644)
+				}
+			}
+			webuiSrv.SetBotNames(func(ctx context.Context) (any, error) { return worldDB.BotNames(ctx) }, rebuild)
 		}
 		webuiSrv.SetSay(func(botGuid uint32, channel, text string) error {
 			text = mcpserver.SanitizeOutboundText(text)

@@ -21,6 +21,14 @@ ACCOUNT_PASSWORD="${WOW_ACCOUNT_PASSWORD:-wowllm}"
 GM_ACCOUNT="${WOW_GM_ACCOUNT:-gm}"
 GM_PASSWORD="${WOW_GM_PASSWORD:-wowllm}"
 
+# set_conf KEY VALUE: rewrite "Playerbots.KEY = ..." in the playerbots config.
+set_conf() { sed -i -E "s|^Playerbots\.$1 = .*|Playerbots.$1 = $2|" etc/modules/playerbots.conf; }
+
+# The dashboard's "rebuild bots" button (Chinese names) drops a marker here and
+# asks worldserver to stop through the console FIFO; see the main loop below.
+export WOW_REBUILD_MARKER=/config/rebuild-bots
+export WOW_AC_CONSOLE=/tmp/ac-console
+
 # Random bots populate the world; keep the default small so problems are easy
 # to debug (the stock config uses 100). Rewritten on every start.
 RANDOM_BOTS="${WOW_RANDOM_BOTS:-40}"
@@ -43,6 +51,8 @@ else
   NATIVE_CHAT="off"
   for k in RandomBotTalk EnableBroadcasts RandomBotSuggestDungeons EnableGreet; do set_conf "$k" 0; done
 fi
+# Never start with the delete-all-bots switch on (it is only set during a rebuild).
+set_conf DeleteRandomBotAccounts 0
 # Mentioning an item in chat opens a trade window with the bot (playerbots default; made explicit).
 set_conf EnableAutoTradeOnItemMention "${WOW_AUTO_TRADE:-1}"
 
@@ -73,8 +83,8 @@ CONSOLE=/tmp/ac-console
 rm -f "$CONSOLE"; mkfifo "$CONSOLE"
 exec 3<>"$CONSOLE"
 
-./docker-entrypoint.sh < "$CONSOLE" &
-ac=$!
+start_ac() { ./docker-entrypoint.sh < "$CONSOLE" & ac=$!; }
+start_ac
 
 mysql_q() {
   ./libs/ld-linux-x86-64.so.2 --library-path ./libs ./mysql/bin/mysql --no-defaults \
@@ -137,10 +147,37 @@ ensure_account() {  # name password [gmlevel]
 # docker stop -> SIGTERM. Ask worldserver to shut down gracefully; start-server.sh
 # then stops authserver and mysqld itself and exits, which ends `wait` below.
 stop() { pkill -TERM -f "/bin/worldserver" 2>/dev/null; }
-trap stop TERM INT
+stopping=""
+trap 'stopping=1; stop' TERM INT
 
-while kill -0 "$ac" 2>/dev/null; do
-  wait "$ac"
+wait_ac() {
+  while kill -0 "$ac" 2>/dev/null; do wait "$ac"; done
+}
+# start-server.sh refuses to start while the previous mysqld still holds its socket.
+wait_mysql_gone() {
+  for _ in $(seq 1 120); do
+    [ -S /tmp/mysql_acore.sock ] || pgrep -f mysql/bin/mysqld >/dev/null || return 0
+    sleep 1
+  done
+}
+while true; do
+  wait_ac
+  # Marker present and nobody asked the container to stop: rebuild the random
+  # bots. Run 1 deletes them (playerbots then stops the server itself), run 2
+  # starts normally and creates them again from the new name pool.
+  if [ -z "$stopping" ] && [ -f "$WOW_REBUILD_MARKER" ]; then
+    echo "[allinone] rebuilding random bots (marker $WOW_REBUILD_MARKER)"
+    rm -f "$WOW_REBUILD_MARKER"
+    wait_mysql_gone
+    set_conf DeleteRandomBotAccounts 1
+    start_ac; wait_ac
+    set_conf DeleteRandomBotAccounts 0
+    wait_mysql_gone
+    [ -z "$stopping" ] || break
+    start_ac
+    continue
+  fi
+  break
 done
 kill "$supervisor" 2>/dev/null
 exit 0
