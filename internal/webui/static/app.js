@@ -333,7 +333,7 @@
     if (c.bot && String(e.botGuid) !== c.bot) return false;
     if (c.channel && (e.channel || '') !== c.channel) return false;
     if (c.q) {
-      const hay = [e.text, e.error, e.from, e.botName, e.tool, e.systemPrompt, e.userMessage]
+      const hay = [e.text, e.error, e.from, e.botName, e.tool, e.userMessage]
         .join('\n').toLowerCase();
       if (!hay.includes(c.q)) return false;
     }
@@ -353,8 +353,8 @@
         const parts = ['调用模型 → ' + (e.tool || (e.error ? '失败' : 'reply'))];
         const lat = fmtLatency(e.latencyMs);
         if (lat) parts.push(lat);
-        const n = estPromptTokens(e);
-        if (n > 0) parts.push('提示词约 ' + n + ' token');
+        const m = (e.userMessage || '').replace(/\s+/g, ' ').trim();
+        if (m) parts.push('「' + (m.length > 80 ? m.slice(0, 80) + '…' : m) + '」');
         return parts.join(' · ');
       }
       case 'web_fetch': return (e.error ? '失败：' : '') + (e.text || '') + (e.error ? ' · ' + e.error : '');
@@ -365,10 +365,6 @@
       case 'session_reset': return (e.botName ? e.botName + '：' : '') + (e.text || '会话已重置');
       default: return e.text || e.tool || '';
     }
-  }
-
-  function estPromptTokens(d) {
-    return Math.round(((d.systemPrompt || '').length + (d.userMessage || '').length) / 3);
   }
 
   function buildRow(e) {
@@ -384,13 +380,10 @@
       el('span', 'ln-text', rowText(e)),
     );
     row.append(main);
-    if (e.kind === 'decision' && (e.systemPrompt || e.userMessage)) {
+    if (e.kind === 'decision' && e.userMessage) {
       const body = el('div', 'ln-detail');
       body.hidden = true;
-      body.append(el('div', 'trace-hint', '模型实际收到的内容；回复奇怪、沉默或报错时看这里。'));
-      const sp = traceBlock('人设与规则（system prompt）', e.systemPrompt);
-      if (sp) body.append(sp);
-      const um = traceBlock('这条消息的上下文（user message，含队伍历史/触发内容）', e.userMessage);
+      const um = traceBlock('发给模型的消息（触发内容 + 队伍历史）', e.userMessage);
       if (um) body.append(um);
       if (e.error) body.append(el('div', 'dec-error', e.error));
       main.classList.add('ln-click');
