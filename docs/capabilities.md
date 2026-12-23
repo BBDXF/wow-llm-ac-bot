@@ -28,7 +28,7 @@ title: "当前支持的功能清单"
 
 | 事件 | 状态 | 门控方式 |
 |---|---|---|
-| 输入过滤(`bot.require_cjk`,默认开) | ✅ 去掉物品链接后,首个非空白字符不是中文的玩家私聊不交给 LLM(小队聊天不做此过滤),事件流记 `filtered`;游戏原生处理完全不受影响。英文玩家需设为 false |
+| 输入过滤(`bot.require_cjk`,默认开) | ✅ 去掉物品链接后,首个非空白字符不是中文的玩家悄悄话**和小队发言**都不交给 LLM,事件流记 `filtered`(被过滤的小队发言也不进入小队历史);游戏原生处理完全不受影响。英文玩家需设为 false |
 | 真人小队聊天 | ⚠️ | **每条都交给每个启用的 bot 的 LLM**,gateway 不做概率/队伍冷却/随机延迟;是否回复完全由 system prompt 里描述的推荐行为(被点名/被提问/感兴趣才回,命令式短句、他人闲聊保持沉默)+ 模型自己判断;没有冷却(`reply_min_cooldown_seconds` 只限制 ambient 自发评论,被跳过时事件流有 `cooldown_skip`)。回复走小队频道。**对话上下文:** 每个 bot 维护"入队之后听到的小队发言"记录(最近 `bot.party_history_lines` 条,默认 20,含自己和同队其他 bot 的 LLM 回复);bot 入队/退队时清空,新入队的 bot 看不到入队前的聊天;悄悄话和 ambient 事件不带历史。代价:每句话 N 次 LLM 调用,且 token 随历史增加 |
 | playerbots 命令(悄悄话和小队聊天) | ⚠️ | 整句等于 playerbots 触发器名字,或空格前的开头部分等于触发器名字(`follow`、`co +tank`、`rti skull`……,内置约 140 个,取自 mod-playerbots master 的 `ChatTriggerContext.h`),**不交给模型**,事件流记 `filtered`;`bot.block_commands` 默认开,`bot.extra_commands` 追加名字;命令仍由 playerbots 原生执行。匹配不区分大小写,和 playerbots 自己的规则一致,但清单随版本可能有出入 |
 | 真人悄悄话 bot | ⚠️ | 总是交给 LLM 判断(可能仍选择沉默),不做概率抽样 |

@@ -877,7 +877,7 @@
     'bot.reply_min_cooldown_seconds': '同一 bot 两次回复之间的最小冷却秒数（上方表单可改）',
     'bot.ambient_reply_probability': '环境事件（击杀/拾取等）触发 bot 插话的概率 0–1（上方表单可改）',
     'bot.party_history_lines': '随消息提供给模型的队伍聊天历史行数',
-    'bot.require_cjk': '只响应中文开头的玩家悄悄话',
+    'bot.require_cjk': '只响应中文开头的玩家悄悄话/小队发言',
     'bot.state_refresh_seconds': 'bot 自身状态（装备/背包等）的刷新间隔秒数，0 = 每会话一次',
     'bot.context_reset_ratio': 'prompt 估算超过上下文窗口的该比例时重置会话',
     'prompt.extra': '追加到每个 bot 的 system prompt 末尾（上方表单可改）',

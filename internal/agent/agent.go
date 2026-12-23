@@ -144,7 +144,7 @@ type Agent struct {
 	// ResearchCalls caps research tool calls per reply (0 = default 3, max 10).
 	ResearchCalls int
 
-	// RequireCJK drops non-Chinese-leading player WHISPERS before the model (see filter.go); party chat is not filtered.
+	// RequireCJK drops non-Chinese-leading player lines (whispers and party chat) before the model (see filter.go).
 	RequireCJK bool
 
 	// BlockCommands keeps lines playerbots would run as commands (whispers AND party chat) away from the model; see commands.go.
@@ -286,6 +286,10 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 	}
 	if a.BlockCommands && IsPlayerbotCommand(ev.Text, a.ExtraCommands) {
 		a.logEvent(eventlog.Entry{Kind: eventlog.KindFiltered, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: "playerbots command: " + ev.Text})
+		return
+	}
+	if ok, why := ShouldForwardToModel(ev.Text, a.RequireCJK); !ok {
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindFiltered, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: why + ": " + ev.Text})
 		return
 	}
 	a.lastFrom.Store(ev.BotGuid, ev.From)
