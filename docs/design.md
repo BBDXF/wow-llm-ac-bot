@@ -422,7 +422,7 @@ Agent 收到事件不代表它必须"说点什么"——真实需求里，多数
 ### 阶段 5（原计划"明确推迟"，现已按用户要求提前实现，代码完成待真实环境联调）
 
 - **联网搜索**：原先的 Tavily 客户端与 MCP `web_search` 工具已删除；
-  内置 agent 改用 `internal/webfetch` 提供的免 key `web_search`/`http_get`。
+  内置 agent 改用 `internal/webfetch` 提供的免 key `web_search`/`http_get`,同时也注册为 MCP 工具。
 - **SOAP 封装**：`internal/soap`（参考 azerothcore/azerothMCP 思路的最小
   SOAP 客户端）+ MCP `bot_exec_command`/`bot_inspect` 工具。只有
   `soap.enabled: true` 才会注册。这两个工具用 bot **名字**而非 GUID 识别

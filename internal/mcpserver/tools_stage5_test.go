@@ -91,3 +91,25 @@ func mustDecode(t *testing.T, data []byte, v any) {
 		t.Fatalf("unmarshal %s: %v", data, err)
 	}
 }
+
+type fakeWeb struct{}
+
+func (fakeWeb) Get(ctx context.Context, u string) (string, error) { return "page:" + u, nil }
+func (fakeWeb) Search(ctx context.Context, q, d string) (string, error) {
+	return "hit for " + q + " @" + d, nil
+}
+
+func TestWebToolsRegisteredAndCallable(t *testing.T) {
+	s := NewServer()
+	RegisterWebTools(s, fakeWeb{})
+	srv := httptest.NewServer(s)
+	defer srv.Close()
+	resp := postJSON(t, srv.URL, `{"jsonrpc":"2.0","id":"1","method":"tools/call","params":{"name":"web_search","arguments":{"query":"治疗石","domain":"db.nfuwow.com"}}}`)
+	if !jsonContains(resp, "db.nfuwow.com") {
+		t.Fatalf("web_search not served: %s", resp)
+	}
+	resp = postJSON(t, srv.URL, `{"jsonrpc":"2.0","id":"2","method":"tools/call","params":{"name":"http_get","arguments":{"url":"https://x.test"}}}`)
+	if !jsonContains(resp, "page:https://x.test") {
+		t.Fatalf("http_get not served: %s", resp)
+	}
+}

@@ -157,6 +157,12 @@ func main() {
 		log.Println("gateway: soap.enabled is false, bot_exec_command/bot_inspect tools are disabled")
 	}
 
+	{
+		mcpFetch := webfetch.New()
+		mcpFetch.Engines = cfg.Bot.SearchEngines
+		mcpserver.RegisterWebTools(mcpSrv, mcpFetch)
+	}
+
 	bridgeHTTP := &http.Server{Addr: cfg.Bridge.Listen, Handler: withPath(cfg.Bridge.Path, bridgeSrv)}
 	mcpHTTP := &http.Server{Addr: cfg.MCP.Listen, Handler: withPath(cfg.MCP.Path, mcpSrv)}
 	servers := []*http.Server{bridgeHTTP, mcpHTTP}
