@@ -43,8 +43,8 @@ type Entry struct {
 	Kind    Kind      `json:"kind"`
 	BotGuid uint32    `json:"botGuid"`
 	BotName string    `json:"botName,omitempty"`
-	From    string    `json:"from,omitempty"`  // who sent the incoming line
-	To      string    `json:"to,omitempty"`    // who a bot_say is addressed to (whisper: the player; party: 队伍; say: 周围)
+	From    string    `json:"from,omitempty"`    // who sent the incoming line
+	To      string    `json:"to,omitempty"`      // who a bot_say is addressed to (whisper: the player; party: 队伍; say: 周围)
 	Channel string    `json:"channel,omitempty"` // whisper | party | ambient
 	Text    string    `json:"text,omitempty"`
 	Error   string    `json:"error,omitempty"`
