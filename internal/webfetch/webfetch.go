@@ -27,12 +27,15 @@ import (
 const (
 	maxBody   = 512 << 10 // bytes read from the network
 	MaxRunes  = 3000      // text returned to the model
-	userAgent = "Mozilla/5.0 (compatible; wow-llm-ac-bot/1.0)"
+	userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
 
 // Fetcher downloads pages. The zero value is NOT usable; call New.
 type Fetcher struct {
-	client *http.Client
+	client     *http.Client
+	noRedirect *http.Client // for resolving search-engine redirect links
+	// Engines names the search engines to use (default: DefaultEngines).
+	Engines []string
 }
 
 func New() *Fetcher { return newWithGuard(blockInternal) }
@@ -40,7 +43,7 @@ func New() *Fetcher { return newWithGuard(blockInternal) }
 func newWithGuard(guard func(network, address string, c syscall.RawConn) error) *Fetcher {
 	dialer := &net.Dialer{Timeout: 5 * time.Second, Control: guard}
 	tr := &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 6 * time.Second}
-	return &Fetcher{client: &http.Client{
+	f := &Fetcher{client: &http.Client{
 		Timeout:   8 * time.Second,
 		Transport: tr,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -50,6 +53,9 @@ func newWithGuard(guard func(network, address string, c syscall.RawConn) error) 
 			return checkScheme(req.URL)
 		},
 	}}
+	f.noRedirect = &http.Client{Timeout: 5 * time.Second, Transport: tr,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	return f
 }
 
 func checkScheme(u *url.URL) error {

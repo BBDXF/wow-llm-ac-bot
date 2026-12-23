@@ -120,6 +120,8 @@ func main() {
 	ag.RequireCJK = cfg.Bot.RequireCJK
 	if cfg.Bot.WebFetch {
 		wf := webfetch.New()
+		wf.Engines = cfg.Bot.SearchEngines
+		ag.ResearchCalls = cfg.Bot.ResearchCalls
 		ag.Fetch = wf.Get
 		ag.Search = wf.Search
 	}

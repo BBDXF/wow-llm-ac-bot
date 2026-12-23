@@ -83,6 +83,11 @@ bot:
   # website; internal/LAN addresses are refused). Only for whispers and party
   # questions, never for ambient remarks. Adds latency to those answers.
   web_fetch: true
+  # Max web_search/http_get calls per reply (sequential, default 3, max 10).
+  research_max_calls: 3
+  # Free search engines for web_search. 360/Bing-CN work from mainland
+  # China. Add "bing" or "duckduckgo" only if your network can reach them.
+  search_engines: [so360, bing-cn]
   # Minimum seconds between a bot's SELF-INITIATED remarks (ambient events).
   # Anything a player says to the bot is never rate-limited.
   reply_min_cooldown_seconds: 60

@@ -30,7 +30,9 @@ func (s *seqLLM) ChooseTool(ctx context.Context, sys, user string, tools []llm.T
 	return s.steps[i], nil
 }
 
-func tc(name, args string) llm.ToolCall { return llm.ToolCall{Name: name, Arguments: json.RawMessage(args)} }
+func tc(name, args string) llm.ToolCall {
+	return llm.ToolCall{Name: name, Arguments: json.RawMessage(args)}
+}
 
 func TestResearchLoopFetchesThenAnswers(t *testing.T) {
 	l := &seqLLM{steps: []llm.ToolCall{tc("http_get", `{"url":"https://x.test/q"}`), tc("bot_say", `{"text":"治疗石能回血"}`)}}
