@@ -31,6 +31,7 @@
   <button class="tab is-active" data-view="conversations" type="button">交互记录</button>
   <button class="tab" data-view="logs" type="button">Gateway 日志</button>
   <button class="tab" data-view="bots" type="button">在线角色</button>
+  <button class="tab" data-view="cmds" type="button">常用指令</button>
   <button class="tab" data-view="settings" type="button">设置</button>
 </nav>
 
@@ -103,6 +104,95 @@
           <p class="hint" id="namesSample"></p>
           <p class="hint">新建的随机 bot 使用中文网名并带职业前缀(如「战士清风问剑」)。已存在的 bot 名字不会自动改:点下面的按钮会替换名字池,<b>删除全部随机 bot 并重建(等级、装备、进度全部清零,服务器重启约几分钟)</b>。</p>
           <p class="hint"><button class="btn" id="namesRebuild" type="button" hidden>重建随机 Bot(中文名字)</button> <span id="namesMsg"></span></p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="view" id="view-cmds">
+    <div class="scroll">
+      <div class="online cmds">
+        <h2 class="online-h">使用前先看</h2>
+        <p class="hint cmdnote">用 <b>gm</b> 账号(GM 等级 3,默认密码 wowllm)登录游戏,在聊天框输入以 <code>.</code> 开头的命令。命令作用于<b>当前选中的目标</b>(点选玩家或 bot),没选中就作用于自己。点击命令可复制。下面标「未验证」的是我凭 AzerothCore 文档整理、没在本镜像里实测过的。</p>
+        <h2 class="online-h">加钱</h2>
+        <p class="hint cmdnote">金额的单位是铜币:1 银 = 100,1 金 = 10000。</p>
+        <div class="olist">
+          <div class="cmdrow"><code class="cmd" title="点击复制">.modify money 1000000</code><span class="cmddesc">加 100 金</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.modify money -500000</code><span class="cmddesc">扣 50 金(负数就是扣)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.modify money -2000000000</code><span class="cmddesc">大额扣钱,把钱清到接近 0(未验证)</span></div>
+        </div>
+        <h2 class="online-h">加装备 / 物品</h2>
+        <p class="hint cmdnote">需要物品 ID:到 db.nfuwow.com 或 wowhead 搜物品,地址里的数字就是 ID;也可以游戏里用 .lookup item 查(中文名能否查到取决于数据库有没有中文本地化,未验证)。背包满了会失败。</p>
+        <div class="olist">
+          <div class="cmdrow"><code class="cmd" title="点击复制">.lookup item 秩序</code><span class="cmddesc">按名字查物品 ID(未验证中文)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.additem 49623</code><span class="cmddesc">给目标一件物品(ID 49623,暗月之魂)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.additem 6948 5</code><span class="cmddesc">给 5 个(数量写在 ID 后面)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.additem 6948 -5</code><span class="cmddesc">扣掉 5 个(负数是删除,未验证)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.additemset 1</code><span class="cmddesc">给整套装备(套装 ID)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">autogear</code><span class="cmddesc">悄悄话给 bot:自动按等级配装</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">autogear reset</code><span class="cmddesc">悄悄话给 bot:脱光重新配装</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">maintenance</code><span class="cmddesc">悄悄话给 bot:学全技能、补药水、附魔、修装备</span></div>
+        </div>
+        <h2 class="online-h">升级 / 学技能</h2>
+        <p class="hint cmdnote">选中 bot 再用 GM 命令,等于给那个 bot 升级。升完最好让 bot 再 maintenance + autogear。</p>
+        <div class="olist">
+          <div class="cmdrow"><code class="cmd" title="点击复制">.character level 80</code><span class="cmddesc">把目标直接设成 80 级(也能往低调)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.levelup 5</code><span class="cmddesc">目标升 5 级</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.learn all my spells</code><span class="cmddesc">学会本职业全部可学技能(未验证)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.learn all my talents</code><span class="cmddesc">学会全部天赋(未验证)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.maxskill</code><span class="cmddesc">武器/专业技能点满(未验证)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.modify talentpoints 10</code><span class="cmddesc">加 10 点天赋</span></div>
+        </div>
+        <h2 class="online-h">bot 自动做任务 / 自己练级</h2>
+        <p class="hint cmdnote">队伍里的 bot 默认只跟着你。下面是 playerbots 命令:悄悄话发给单个 bot,小队频道发给全队。co 是战斗策略,nc 是非战斗策略。详见仓库 docs/playerbots-commands.md。</p>
+        <div class="olist">
+          <div class="cmdrow"><code class="cmd" title="点击复制">nc +new rpg,+grind,-follow</code><span class="cmddesc">不再跟随,自己做任务、练级(官方 wiki 的写法)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">nc +follow,-new rpg,-grind</code><span class="cmddesc">恢复跟随(按语法推断,wiki 没写)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">nc ?</code><span class="cmddesc">查询这个 bot 当前的非战斗策略</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">co ?</code><span class="cmddesc">查询战斗策略</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">grind</code><span class="cmddesc">攻击附近任何目标</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">follow</code><span class="cmddesc">回来跟着我</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">stay</code><span class="cmddesc">原地不动</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">summon</code><span class="cmddesc">把 bot 召唤到我身边</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">leave</code><span class="cmddesc">bot 退出队伍</span></div>
+        </div>
+        <h2 class="online-h">传送 / 移动</h2>
+        <div class="olist">
+          <div class="cmdrow"><code class="cmd" title="点击复制">.gps</code><span class="cmddesc">查看当前坐标和地图</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.tele 暴风城</code><span class="cmddesc">传送到预设地点(名字用 .lookup tele 查)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.lookup tele 城</code><span class="cmddesc">查预设传送点</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.summon 角色名</code><span class="cmddesc">把某个玩家/在线 bot 拉到我身边</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.appear 角色名</code><span class="cmddesc">传送到某个玩家/bot 身边</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.gm fly on</code><span class="cmddesc">开启飞行</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.modify speed all 3</code><span class="cmddesc">移动速度 3 倍</span></div>
+        </div>
+        <h2 class="online-h">还原 / 重置</h2>
+        <div class="olist">
+          <div class="cmdrow"><code class="cmd" title="点击复制">.reset talents</code><span class="cmddesc">重置目标的天赋(也可用天赋 NPC)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.reset spells</code><span class="cmddesc">重置目标的技能(未验证)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.reset stats</code><span class="cmddesc">重置属性点(未验证)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.character level 1</code><span class="cmddesc">把目标降回 1 级(未验证,技能和装备不会自动清)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.revive</code><span class="cmddesc">复活目标</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.cooldown</code><span class="cmddesc">清除目标的技能冷却</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">reset</code><span class="cmddesc">悄悄话给 bot:清掉它当前的动作(施法、移动等)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">reset botAI</code><span class="cmddesc">悄悄话给 bot:重置 bot 的 AI 设置</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">nc !</code><span class="cmddesc">悄悄话给 bot:非战斗策略恢复默认(co ! 同理)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">autogear reset</code><span class="cmddesc">bot 脱光重新配装</span></div>
+        </div>
+        <h2 class="online-h">管理 bot</h2>
+        <div class="olist">
+          <div class="cmdrow"><code class="cmd" title="点击复制">.playerbots bot add 角色名</code><span class="cmddesc">让你自己账号下的角色作为 bot 登录</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.playerbots bot remove 角色名</code><span class="cmddesc">让它下线</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.playerbots bot add *</code><span class="cmddesc">队里所有你账号下的 bot 登录</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.playerbots bot addclass 法师</code><span class="cmddesc">召一个随机 bot(dk 是死骑)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.playerbots bot init=auto 角色名</code><span class="cmddesc">把 bot 重置到你的等级并自动配装(未验证)</span></div>
+        </div>
+        <h2 class="online-h">服务器</h2>
+        <p class="hint cmdnote">把所有随机 bot 删掉重建(改名字、清进度)请到控制台「在线角色」页底部,不要手工删库。</p>
+        <div class="olist">
+          <div class="cmdrow"><code class="cmd" title="点击复制">.server info</code><span class="cmddesc">服务器版本、在线人数、运行时间</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.saveall</code><span class="cmddesc">立即保存所有在线角色</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.server shutdown 30</code><span class="cmddesc">30 秒后关服(容器会自动重启吗取决于 compose 设置)</span></div>
         </div>
       </div>
     </div>

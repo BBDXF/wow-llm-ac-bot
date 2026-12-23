@@ -313,7 +313,7 @@
     const fresh = !g || INCOMING.has(e.kind) ||
       (e.kind !== 'delivery' && g.events.some((x) => TERMINAL.has(x.kind)));
     if (fresh) {
-      g = { events: [], collapsed: false, node: null };
+      g = { events: [], collapsed: true, node: null };
       if (key && e.kind !== 'session_reset') lastGroup.set(key, g);
     }
     g.events.push(e);
@@ -416,12 +416,17 @@
     if (e.kind === 'decision' && e.userMessage) {
       const body = el('div', 'ln-detail');
       body.hidden = true;
-      const um = traceBlock('发给模型的消息（触发内容 + 队伍历史）', e.userMessage);
-      if (um) body.append(um);
-      if (e.error) body.append(el('div', 'dec-error', e.error));
+      let filled = false;
+      const fill = () => {
+        if (filled) return;
+        filled = true;
+        const um = traceBlock('发给模型的消息（触发内容 + 队伍历史）', e.userMessage);
+        if (um) body.append(um);
+        if (e.error) body.append(el('div', 'dec-error', e.error));
+      };
       main.classList.add('ln-click');
-      if (e._open) { body.hidden = false; row.classList.add('is-open'); }
-      main.addEventListener('click', () => { body.hidden = !body.hidden; e._open = !body.hidden; row.classList.toggle('is-open', !body.hidden); });
+      if (e._open) { fill(); body.hidden = false; row.classList.add('is-open'); }
+      main.addEventListener('click', () => { if (body.hidden) fill(); body.hidden = !body.hidden; e._open = !body.hidden; row.classList.toggle('is-open', !body.hidden); });
       row.append(body);
     }
     return row;
@@ -467,8 +472,16 @@
       el('span', 'ln-text', text),
     );
     head.addEventListener('click', () => { g.collapsed = !g.collapsed; node.classList.toggle('is-collapsed', g.collapsed); });
+    // 默认收缩;展开时才渲染明细(记录多了页面才不卡)
     const body = el('div', 'grp-body');
-    for (const e of evs) body.append(buildRow(e));
+    let filled = false;
+    const fill = () => {
+      if (filled) return;
+      filled = true;
+      for (const e of evs) body.append(buildRow(e));
+    };
+    if (!g.collapsed) fill();
+    head.addEventListener('click', () => { if (!g.collapsed) fill(); });
     node.append(head, body);
     return node;
   }
@@ -1042,6 +1055,14 @@
 
     $('#botsRefresh').addEventListener('click', () => { pollBots(); loadNames(); });
     bindNames();
+    document.querySelector('#view-cmds').addEventListener('click', (ev) => {
+      const c = ev.target.closest('code.cmd');
+      if (!c || !navigator.clipboard) return;
+      navigator.clipboard.writeText(c.textContent).then(() => {
+        c.classList.add('copied');
+        setTimeout(() => c.classList.remove('copied'), 800);
+      }, () => {});
+    });
 
     // 标签页隐藏时暂停轮询，回来立即补一轮
     document.addEventListener('visibilitychange', () => {
