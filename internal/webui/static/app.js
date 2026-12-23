@@ -349,6 +349,18 @@
     session_reset: ['重置', 'sys'], trade_decision: ['交易', 'sys'],
   };
 
+  function convFiltersActive() {
+    const c = state.conv;
+    return c.q !== '' || c.bot !== '' || c.channel !== '' ||
+      Object.values(c.groups).some((v) => !v);
+  }
+
+  function kindVisible(e) {
+    const g = KIND_GROUP[e.kind];
+    if (g === undefined) return true;
+    return state.conv.groups[g] === true;
+  }
+
   function convMatches(e) {
     const c = state.conv;
     if (c.bot && String(e.botGuid) !== c.bot) return false;
