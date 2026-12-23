@@ -52,12 +52,16 @@ type Server struct {
 
 	// lines (gateway log capture) and status are optional extras wired by
 	// cmd/gateway; the endpoints degrade to empty answers when unset.
-	lines  *eventlog.Lines
-	status func() map[string]any
+	lines   *eventlog.Lines
+	status  func() map[string]any
+	players func(ctx context.Context) (any, error)
 }
 
 // SetLines provides the captured gateway log output served at /api/logs.
 func (s *Server) SetLines(l *eventlog.Lines) { s.lines = l }
+
+// SetPlayers provides the online human players served at /api/players.
+func (s *Server) SetPlayers(f func(ctx context.Context) (any, error)) { s.players = f }
 
 // SetStatus provides the runtime snapshot served at /api/status.
 func (s *Server) SetStatus(f func() map[string]any) { s.status = f }
@@ -90,6 +94,7 @@ func New(store *config.Store, log *eventlog.Log, b Bridge, username, password st
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServerFS(staticSub)))
 	mux.HandleFunc("/api/events", s.handleEvents)
 	mux.HandleFunc("/api/bots", s.handleBots)
+	mux.HandleFunc("/api/players", s.handlePlayers)
 	mux.HandleFunc("/api/config", s.handleConfig)
 	mux.HandleFunc("/api/config/full", s.handleConfigFull)
 	mux.HandleFunc("/api/logs", s.handleLogs)
@@ -180,6 +185,23 @@ func (s *Server) handleBots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Write(result)
+}
+
+// handlePlayers: GET /api/players -- online human characters ([] when the
+// database is not configured).
+func (s *Server) handlePlayers(w http.ResponseWriter, r *http.Request) {
+	if s.players == nil {
+		writeJSON(w, []any{})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	list, err := s.players(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadGateway)
+		return
+	}
+	writeJSON(w, list)
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {

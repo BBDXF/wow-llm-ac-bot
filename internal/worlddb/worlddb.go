@@ -70,3 +70,39 @@ func (d *DB) LookupItem(ctx context.Context, entry uint32) (Item, error) {
 	}
 	return it, nil
 }
+
+// Player is one online human character (dashboard only).
+type Player struct {
+	Account string `json:"account"`
+	Name    string `json:"name"`
+	Level   int    `json:"level"`
+	Class   int    `json:"class"`
+	Race    int    `json:"race"`
+	Map     int    `json:"map"`
+	Zone    int    `json:"zone"`
+}
+
+// OnlinePlayers lists online characters whose account is not a playerbots
+// random-bot account (username RNDBOT*). Uses the standard AzerothCore
+// schemas acore_characters / acore_auth on the same MySQL server.
+func (d *DB) OnlinePlayers(ctx context.Context) ([]Player, error) {
+	rows, err := d.sql.QueryContext(ctx,
+		`SELECT a.username, c.name, c.level, c.class, c.race, c.map, c.zone
+		 FROM acore_characters.characters c
+		 JOIN acore_auth.account a ON a.id = c.account
+		 WHERE c.online = 1 AND a.username NOT LIKE 'RNDBOT%'
+		 ORDER BY c.name LIMIT 200`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Player{}
+	for rows.Next() {
+		var p Player
+		if err := rows.Scan(&p.Account, &p.Name, &p.Level, &p.Class, &p.Race, &p.Map, &p.Zone); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

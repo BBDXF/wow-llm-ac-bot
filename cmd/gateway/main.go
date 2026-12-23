@@ -133,12 +133,14 @@ func main() {
 	mcpSrv := mcpserver.NewServer()
 	mcpserver.RegisterBotTools(mcpSrv, bridgeSrv)
 
+	var worldDB *worlddb.DB
 	if dsn := cfg.Database.ResolvedDSN(); dsn != "" {
 		db, err := worlddb.Open(dsn)
 		if err != nil {
 			log.Fatalf("opening world database: %v", err)
 		}
 		defer db.Close()
+		worldDB = db
 		mcpserver.RegisterGlobalTools(mcpSrv, db)
 	} else {
 		log.Println("gateway: no database.dsn configured, lookup_quest/lookup_item tools are disabled")
@@ -187,6 +189,9 @@ func main() {
 		}
 		webuiSrv := webui.New(cfgStore, ag.EventLog, bridgeSrv, cfg.WebUI.Username, password)
 		webuiSrv.SetLines(logLines)
+		if worldDB != nil {
+			webuiSrv.SetPlayers(func(ctx context.Context) (any, error) { return worldDB.OnlinePlayers(ctx) })
+		}
 		webuiSrv.SetSay(func(botGuid uint32, channel, text string) error {
 			text = mcpserver.SanitizeOutboundText(text)
 			if text == "" {

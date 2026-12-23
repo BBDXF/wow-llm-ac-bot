@@ -683,7 +683,31 @@
 
   // ---------- 在线 Bot ----------
 
+  // 在线真人（需要 database.dsn；没有数据库时返回空，整条隐藏）
+  const MAP_NAMES = { 0: '东部王国', 1: '卡利姆多', 530: '外域', 571: '诺森德' };
+
+  async function pollPlayers() {
+    const bar = $('#playersBar');
+    try {
+      const res = await fetch('/api/players');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const list = await res.json();
+      bar.textContent = '';
+      if (!Array.isArray(list) || list.length === 0) { bar.hidden = true; return; }
+      bar.hidden = false;
+      bar.append(el('span', 'players-title', '在线玩家 ' + list.length));
+      for (const p of list) {
+        const t = p.name + ' · ' + p.level + '级 ' + (CLASS_NAMES[p.class] || '') + ' · ' + (RACE_NAMES[p.race] || '') +
+          ' · ' + (MAP_NAMES[p.map] || '地图 ' + p.map) + ' · 账号 ' + p.account;
+        bar.append(el('span', 'player', t));
+      }
+    } catch (_) {
+      bar.hidden = true;
+    }
+  }
+
   async function pollBots() {
+    pollPlayers();
     try {
       const res = await fetch('/api/bots');
       if (!res.ok) {

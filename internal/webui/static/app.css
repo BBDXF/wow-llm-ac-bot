@@ -989,3 +989,7 @@ select.input { cursor: pointer; }
 .grp.is-collapsed .grp-body { display: none; }
 .grp-body { margin-left: 22px; border-left: 2px solid var(--border); }
 .grp-body .ln { border-bottom: 0; }
+
+.players { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border-soft); }
+.players-title { font-weight: 600; color: var(--accent); }
+.player { background: var(--panel-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--text-dim); }
