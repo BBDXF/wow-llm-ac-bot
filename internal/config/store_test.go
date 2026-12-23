@@ -9,7 +9,7 @@ import (
 func TestStoreHotFieldsRoundTrip(t *testing.T) {
 	store := NewStore(Default(), "")
 	hf := store.HotFields()
-	if hf.ReplyMinCooldownSeconds != 10 {
+	if hf.ReplyMinCooldownSeconds != 60 {
 		t.Fatalf("unexpected default: %+v", hf)
 	}
 
