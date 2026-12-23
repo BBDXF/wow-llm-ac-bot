@@ -74,8 +74,8 @@ func TestWebSearchAPIKeyFromEnv(t *testing.T) {
 
 func TestDefaultAmbientProbabilityIsZero(t *testing.T) {
 	cfg := Default()
-	if cfg.Bot.AmbientReplyProbability != 0 {
-		t.Fatalf("expected ambient replies disabled by default, got %v", cfg.Bot.AmbientReplyProbability)
+	if cfg.Bot.AmbientReplyProbability != 0.1 {
+		t.Fatalf("expected ambient replies at a moderate default (0.1), got %v", cfg.Bot.AmbientReplyProbability)
 	}
 }
 

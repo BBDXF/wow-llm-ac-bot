@@ -211,7 +211,7 @@ func Default() Config {
 			QueueSize:      32,
 			MaxRetries:     2,
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 10, AmbientReplyProbability: 0, PartyHistoryLines: 20, RequireCJK: true, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
 		SOAP: SOAPConfig{
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",

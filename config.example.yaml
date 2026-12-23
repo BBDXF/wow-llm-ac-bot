@@ -79,13 +79,13 @@ bot:
   # bare item links and English chatter are skipped here -- the game still
   # handles them natively. Set false if players chat in English.
   require_cjk: true
-  # Hard floor on how often a single bot may speak, independent of what
-  # the model decides (docs/design.md section 8.2 point 4).
-  reply_min_cooldown_seconds: 10
-  # Stage 4: chance ([0,1]) that an ambient event (kill/loot/zone-change)
-  # is even evaluated by the model. 0 (default) disables ambient replies
-  # entirely; direct whispers are never subject to this gate.
-  ambient_reply_probability: 0.08
+  # Minimum seconds between a bot's SELF-INITIATED remarks (ambient events).
+  # Anything a player says to the bot is never rate-limited.
+  reply_min_cooldown_seconds: 60
+  # Chance ([0,1]) that an ambient event (kill/loot/zone-change) is even shown
+  # to the model; the model may still stay silent. Default 0.1 = moderate;
+  # 0 turns ambient remarks off. They are spoken in ordinary /say.
+  ambient_reply_probability: 0.1
 
 soap:
   # Stage 5. Requires SOAP.Enabled=1 in AzerothCore's worldserver.conf too
