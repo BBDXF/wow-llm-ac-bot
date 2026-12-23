@@ -26,6 +26,9 @@ services:
     volumes:
       - config:/config
       - database:/opt/acore/database
+    logging:
+      driver: json-file
+      options: {max-size: "50m", max-file: "3"}
     # Shutdown logs out ~100 random bots and flushes the DB; give it time.
     stop_grace_period: 150s
 

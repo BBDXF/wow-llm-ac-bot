@@ -95,6 +95,24 @@ ensure_account() {  # name password [gmlevel]
   ensure_account "$GM_ACCOUNT" "$GM_PASSWORD" 3
 ) &
 
+# Keep the game logs from growing without bound (e.g. a looping playerbots
+# warning once wrote 15k lines/min): every 5 minutes, empty any *.log over
+# WOW_LOG_MAX_MB (default 50). Kept deliberately crude: the live process keeps
+# appending to the same file.
+(
+  max_mb="${WOW_LOG_MAX_MB:-50}"
+  while true; do
+    sleep 300
+    for f in ./*.log; do
+      [ -f "$f" ] || continue
+      if [ "$(( $(stat -c %s "$f") / 1048576 ))" -ge "$max_mb" ]; then
+        : > "$f"
+        echo "[allinone] truncated $f (over ${max_mb} MB)"
+      fi
+    done
+  done
+) &
+
 # docker stop -> SIGTERM. Ask worldserver to shut down gracefully; start-server.sh
 # then stops authserver and mysqld itself and exits, which ends `wait` below.
 stop() { pkill -TERM -f "/bin/worldserver" 2>/dev/null; }
