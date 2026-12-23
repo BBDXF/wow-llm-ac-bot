@@ -87,9 +87,9 @@ bot:
   require_cjk: true
   # MCP tools the bot's own model may call when answering whispers / party
   # questions (never ambient remarks). Tools are defined once, in the MCP
-  # server. Empty list = no research. lookup_quest / lookup_item can be added
-  # when database.dsn is set.
-  agent_tools: [web_search, http_get]
+  # server. Empty list = no research. Names that are not registered (lookup_*
+  # need database.dsn) are skipped. bot_say is not offered: the agent has its own.
+  agent_tools: [web_search, http_get, lookup_quest, lookup_item, bot_query_profile, list_active_bots]
   # Max web_search/http_get calls per reply (sequential, default 3, max 10).
   research_max_calls: 3
   # Free search engines for web_search. 360/Bing-CN work from mainland

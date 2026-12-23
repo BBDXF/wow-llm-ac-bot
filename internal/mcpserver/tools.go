@@ -27,8 +27,8 @@ func RegisterBotTools(s *Server, b BotBridge) {
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {
-				"botId": {"type": "integer", "description": "The bot's GUID, as returned by list_active_bots."},
-				"text": {"type": "string", "description": "The chat message to send, already final (no further editing will happen)."}
+				"botId": {"type": "integer", "description": "botId from list_active_bots"},
+				"text": {"type": "string", "description": "Final chat text"}
 			},
 			"required": ["botId", "text"]
 		}`),
@@ -53,7 +53,7 @@ func RegisterBotTools(s *Server, b BotBridge) {
 
 	s.Register(Tool{
 		Name:        "bot_query_profile",
-		Description: "Look up a bot's persona fields (class, race, name, role) for prompt templating.",
+		Description: "A bot's name, class, race and role, by botId.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {"botId": {"type": "integer"}},
@@ -78,7 +78,7 @@ func RegisterBotTools(s *Server, b BotBridge) {
 
 	s.Register(Tool{
 		Name:        "list_active_bots",
-		Description: "List bots that currently have LLM interaction enabled (e.g. grouped with a player, or explicitly toggled on). Call this to discover valid botId values.",
+		Description: "List bots with LLM chat enabled (botId, name, class, race, role).",
 		Handler: func(ctx context.Context, args json.RawMessage) (any, error) {
 			result, err := b.Call(ctx, "bot.list_active", map[string]any{})
 			if err != nil {
@@ -102,7 +102,7 @@ type WorldDB interface {
 func RegisterGlobalTools(s *Server, db WorldDB) {
 	s.Register(Tool{
 		Name:        "lookup_quest",
-		Description: "Look up static quest text (title, details, objectives) by quest entry id, directly from the AzerothCore world database.",
+		Description: "Quest text (title, details, objectives) by quest id, from the server database.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {"questId": {"type": "integer"}},
@@ -125,7 +125,7 @@ func RegisterGlobalTools(s *Server, db WorldDB) {
 
 	s.Register(Tool{
 		Name:        "lookup_item",
-		Description: "Look up static item text (name, description) by item entry id, directly from the AzerothCore world database.",
+		Description: "Item name and description by item id, from the server database.",
 		InputSchema: json.RawMessage(`{
 			"type": "object",
 			"properties": {"itemId": {"type": "integer"}},

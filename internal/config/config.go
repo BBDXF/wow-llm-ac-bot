@@ -133,7 +133,9 @@ type BotConfig struct {
 
 	// AgentTools names the MCP tools the bot's own model may call on
 	// whispers / party questions (never ambient remarks). Default
-	// web_search + http_get; empty turns research off.
+	// every MCP tool except bot_say (the agent has its own) and the SOAP
+	// ones; names not registered (e.g. lookup_* without a database) are skipped.
+	// Empty turns research off.
 	AgentTools []string `yaml:"agent_tools"`
 	// ResearchCalls caps web_search/http_get calls per reply (default 3, max 10).
 	ResearchCalls int `yaml:"research_max_calls"`
@@ -212,7 +214,7 @@ func Default() Config {
 			QueueSize:      32,
 			MaxRetries:     2,
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, AgentTools: []string{"web_search", "http_get"}, ResearchCalls: 3, SearchEngines: []string{"so360", "bing-cn"}, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, AgentTools: []string{"web_search", "http_get", "lookup_quest", "lookup_item", "bot_query_profile", "list_active_bots"}, ResearchCalls: 3, SearchEngines: []string{"so360", "bing-cn"}, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
 		SOAP: SOAPConfig{
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",
