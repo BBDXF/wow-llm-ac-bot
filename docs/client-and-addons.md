@@ -10,6 +10,21 @@
 - **获取**:AzerothCore 官方不提供客户端,wiki 只说"自行寻找干净的 3.3.5a 客户端"
   ([client-setup](https://www.azerothcore.org/wiki/client-setup),有[中文版](https://azerothcore.org/wiki/cn/client-setup))。
   本项目也不分发客户端。
+- **常见第三方来源**(2026-12 搜索所得,**我们没有下载或校验过,链接可能失效,请自行判断安全性并杀毒**):
+
+  | 来源 | 说明 |
+  |---|---|
+  | [WoWDL 客户端列表](https://wowdl.net/files/clients) | 3.3.5a.12340 的 zhCN / zhTW / enUS 等多语言完整客户端(约 16 GB);单页形如 `https://www.wowdl.net/client/World-of-Warcraft-3.3.5a.12340-zhCN`;国内访问可能需要代理 |
+  | [WoW Modding:3.3.5.12340 enUS Windows Client](https://www.wowmodding.net/files/file/374-wow-33512340-enus-windows-client/) | 整理过的"干净"enUS 客户端,附完整性检查脚本;自带一个打了修复补丁的 `Wow_fixed.exe`(原版 `Wow.exe` 仍在);2024-12 发布 |
+  | [MangosClients](https://github.com/MangosClients/MangosClients) | GitHub 上的种子链接汇总,3.3.5a 为英文版 |
+  | 私服社区磁力/种子(Warmane、ChromieCraft、WoWMania 等) | 聚合页:[DivineTop](https://www.divinetop.com/blog/wow-wotlk-3-3-5-client-download)、[DKPminus](https://www.dkpminus.com/blog/wow-wotlk-3-3-5a-download-wrath-of-the-lich-king-client/);约 16.5 GB,种子比直链快 |
+  | [NFU 怀旧社区客户端文章](https://www.nfuwow.com/strategy/detail/artid/252.html) | 国内,提供简体/繁体/英文/Mac 版及高清、汉化补丁,多为网盘,易失效;注意其中部分整合包带第三方补丁 |
+
+  选择建议:
+  - 下载后登录界面左下角应显示 `Version 3.3.5 (12340)`;用 `Wow.exe` 启动,**不要点 `Launcher.exe`**(可能触发更新)。
+  - 服务端用 enUS 数据,客户端语言任意:想要中文界面选 zhCN,想少折腾选 enUS。
+  - 部分中文客户端需要换专用 `wow.exe` 才能登录某些服务器(NFU 页面的说法);连本项目的一键镜像是否需要,没有验证过。
+  - 整合包可能夹带登录器、插件或改过的文件,优先选"干净"版本。
 - **连接**:编辑 `<客户端目录>\Data\<语言>\realmlist.wtf`(中文客户端是 `Data\zhCN`),首行写
   `set realmlist <服务器地址>`。一键镜像里地址就是你设置的 `REALM_ADDRESS`(要和 `realmlist` 表里的 address 一致)。
   用 Launcher.exe 的话还要同步改 patchlist(官方 wiki)。
