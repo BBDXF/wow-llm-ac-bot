@@ -182,3 +182,17 @@ func TestFailedDecisionLogsErrorEntry(t *testing.T) {
 		t.Fatal("expected an error entry on the dashboard log")
 	}
 }
+
+func TestFromBotPartyLineIsHistoryOnly(t *testing.T) {
+	fl := &fakeLLM{toolName: "bot_say", toolArgs: `{"text":"hi"}`}
+	a := New(fl, &fakeBridge{}, 0)
+	a.HistoryLines = 10
+	a.HandlePartyEvent(json.RawMessage(`{"botGuid":1,"from":"Brak","text":"following you","fromBot":true,"groupId":"g"}`))
+	if fl.calls != 0 {
+		t.Fatalf("a native bot's line must never trigger the model, got %d calls", fl.calls)
+	}
+	prior := a.recordPartyLine(PartyEvent{BotGuid: 1, From: "Andy", Text: "x"})
+	if len(prior) != 1 || prior[0].Speaker != "Brak" {
+		t.Fatalf("native bot line should be in history, got %+v", prior)
+	}
+}

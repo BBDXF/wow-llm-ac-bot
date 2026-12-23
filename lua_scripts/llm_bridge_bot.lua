@@ -358,8 +358,12 @@ RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
     if not group or not player then
         return
     end
-    -- Never react to other bots' party lines (avoids bot<->bot loops).
-    if isPlayerbot(player) then
+    -- A playerbot's party line is forwarded as HISTORY ONLY (fromBot=true):
+    -- the gateway records it in the LLM bots' transcripts but never asks the
+    -- model to answer it, so there is no bot<->bot reply loop. Our own LLM
+    -- bots' lines are skipped: the gateway already records what it sent.
+    local fromBot = isPlayerbot(player)
+    if fromBot and llmEnabledBots[player:GetGUIDLow()] then
         return
     end
 
@@ -377,7 +381,8 @@ RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
                 botGuid = botGuid,
                 from = player:GetName(),
                 text = msg,
-                addressed = addressed,
+                addressed = (not fromBot) and addressed,
+                fromBot = fromBot,
                 groupId = groupId,
             })
             notified = notified + 1

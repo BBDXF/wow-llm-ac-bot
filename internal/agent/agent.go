@@ -64,6 +64,7 @@ type PartyEvent struct {
 	From      string `json:"from"`
 	Text      string `json:"text"`
 	Addressed bool   `json:"addressed"`
+	FromBot   bool   `json:"fromBot"` // a native playerbot spoke: record as history only, never answer
 	GroupID   string `json:"groupId"`
 }
 
@@ -260,6 +261,10 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 		return
 	}
 
+	if ev.FromBot {
+		a.recordPartyLine(ev)
+		return
+	}
 	a.logEvent(eventlog.Entry{Kind: eventlog.KindPartyIn, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: ev.Text})
 	prior := a.recordPartyLine(ev)
 

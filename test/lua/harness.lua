@@ -127,6 +127,20 @@ local before = #emitted
 playerHooks[19](19, bot, "I am ready", 0, 0, bot)
 check(#emitted == before, "whispers sent BY a playerbot are never forwarded to the gateway")
 
+-- a native (non-LLM) playerbot speaking in party is forwarded as history only
+local other = newPlayer(102, "Brak", { bot = true })
+group.GetMembers = function() return { human, bot, other } end
+local oldGetAI = GetPlayerbotsMgr
+GetPlayerbotsMgr = function() return { GetPlayerbotAI = function(_, p) if p == bot or p == other then return botAIFor() end end } end
+playerHooks[20](20, other, "following you", 0, 0, group)
+ev = lastEmit("bot.event.party")
+check(ev and ev.fromBot == true and ev.addressed == false and ev.botGuid == 101, "native bot party line forwarded as fromBot history, never addressed")
+before = #emitted
+playerHooks[20](20, bot, "my own reply", 0, 0, group)
+check(#emitted == before, "an LLM bot's own party line is not echoed back (gateway records it itself)")
+GetPlayerbotsMgr = oldGetAI
+group.GetMembers = function() return { human, bot } end
+
 -- ---- bot.say delivery ---------------------------------------------------
 notifications["bot.say"]({ botGuid = 101, text = "on my way", channel = "party" })
 check(ai.partyCalls[1] == "on my way", "bot.say channel=party calls SayToParty")
