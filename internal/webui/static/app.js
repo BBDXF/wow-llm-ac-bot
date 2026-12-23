@@ -1118,7 +1118,7 @@
     document.querySelector('#view-cmds').addEventListener('click', (ev) => {
       const c = ev.target.closest('code.cmd');
       if (!c || !navigator.clipboard) return;
-      navigator.clipboard.writeText(c.textContent).then(() => {
+      navigator.clipboard.writeText(c.textContent.split('  /  ')[0]).then(() => {
         c.classList.add('copied');
         setTimeout(() => c.classList.remove('copied'), 800);
       }, () => {});
