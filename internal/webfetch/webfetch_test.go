@@ -7,6 +7,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"golang.org/x/text/encoding/simplifiedchinese"
 )
 
 func TestHTMLToTextAndTruncate(t *testing.T) {
@@ -38,6 +40,40 @@ func TestRefusesInternalAndBadSchemes(t *testing.T) {
 	for _, u := range []string{"file:///etc/passwd", "ftp://x/y", "http://169.254.169.254/latest/meta-data", "http://10.0.0.1/", "gopher://x"} {
 		if _, err := f.Get(context.Background(), u); err == nil {
 			t.Fatalf("%s must be refused", u)
+		}
+	}
+}
+
+func TestDecodeGBKFromHeaderAndMeta(t *testing.T) {
+	gbk, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte("治疗石"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := decode(gbk, "text/html; charset=gbk"); got != "治疗石" {
+		t.Fatalf("header charset: %q", got)
+	}
+	page := append([]byte(`<html><head><meta charset="gb2312"></head><body>`), gbk...)
+	if got := decode(page, "text/html"); !strings.Contains(got, "治疗石") {
+		t.Fatalf("meta charset: %q", got)
+	}
+	if got := decode([]byte("plain utf8 中文"), "text/html; charset=utf-8"); got != "plain utf8 中文" {
+		t.Fatalf("utf8 untouched: %q", got)
+	}
+}
+
+func TestHTMLToTextKeepsStructureDropsChrome(t *testing.T) {
+	page := `<html><body><nav>首页 登录</nav><div class="sidebar">广告位</div>
+<article><h1>治疗石</h1><p>` + strings.Repeat("恢复生命。", 100) + `</p><ul><li>一阶</li><li>二阶</li></ul>
+<table><tr><td>等级</td><td>5</td></tr></table></article><footer>版权</footer></body></html>`
+	out := collapse(htmlToText(page))
+	for _, want := range []string{"## 治疗石", "- 一阶", "- 二阶", "等级 | 5"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
+	for _, bad := range []string{"首页", "广告位", "版权"} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("chrome %q leaked:\n%s", bad, out)
 		}
 	}
 }

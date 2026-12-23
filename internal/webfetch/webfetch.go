@@ -18,6 +18,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/text/encoding"
+	"golang.org/x/text/encoding/simplifiedchinese"
+	"golang.org/x/text/encoding/traditionalchinese"
 )
 
 const (
@@ -120,15 +124,34 @@ func (f *Fetcher) raw(ctx context.Context, rawURL string) (string, error) {
 }
 
 var (
-	dropBlocks = regexp.MustCompile(`(?is)<(script|style|noscript|svg|head|nav|footer)[^>]*>.*?</(script|style|noscript|svg|head|nav|footer)>`)
+	dropBlocks = regexp.MustCompile(`(?is)<(script|style|noscript|svg|head|nav|footer|aside|form|iframe|button|select)\b[^>]*>.*?</(script|style|noscript|svg|head|nav|footer|aside|form|iframe|button|select)>`)
+	comments   = regexp.MustCompile(`(?s)<!--.*?-->`)
+	// elements whose class/id says they are page chrome, not content
+	chromeRe   = regexp.MustCompile(`(?is)<(div|section|ul|header)\b[^>]*(?:class|id)\s*=\s*["'][^"']*(?:nav|menu|footer|sidebar|comment|advert|\bad\b|banner|cookie|share|related|breadcrumb)[^"']*["'][^>]*>.*?</(?:div|section|ul|header)>`)
+	mainRe     = regexp.MustCompile(`(?is)<(article|main)\b[^>]*>(.*)</(?:article|main)>`)
 	tags       = regexp.MustCompile(`(?s)<[^>]*>`)
 	spaces     = regexp.MustCompile(`[ \t\r\f\v]+`)
 	blankLines = regexp.MustCompile(`\n\s*\n+`)
+	heading    = regexp.MustCompile(`(?is)<h([1-6])[^>]*>`)
+	cell       = regexp.MustCompile(`(?i)</t[dh]>`)
+	li         = regexp.MustCompile(`(?i)<li[^>]*>`)
+	blockEnd   = regexp.MustCompile(`(?i)</?(p|div|br|tr|table|ul|ol|pre|blockquote|section|h[1-6])\b[^>]*>`)
 )
 
+// htmlToText is a small readability pass: drop scripts/chrome, prefer the
+// <article>/<main> region when present, keep headings, list items, table rows
+// and code as line-structured plain text.
 func htmlToText(s string) string {
+	s = comments.ReplaceAllString(s, "")
 	s = dropBlocks.ReplaceAllString(s, " ")
-	s = regexp.MustCompile(`(?i)</?(p|div|br|li|tr|h[1-6]|table|ul|ol)[^>]*>`).ReplaceAllString(s, "\n")
+	if m := mainRe.FindStringSubmatch(s); m != nil && len(m[2]) > 400 {
+		s = m[2]
+	}
+	s = chromeRe.ReplaceAllString(s, " ")
+	s = heading.ReplaceAllString(s, "\n\n## ")
+	s = li.ReplaceAllString(s, "\n- ")
+	s = cell.ReplaceAllString(s, " | ")
+	s = blockEnd.ReplaceAllString(s, "\n")
 	s = tags.ReplaceAllString(s, " ")
 	return html.UnescapeString(s)
 }
@@ -147,6 +170,29 @@ func truncate(s string, n int) string {
 	return string(r[:n]) + " …(truncated)"
 }
 
-// decode: pages are assumed UTF-8 (true for wowhead, bing, duckduckgo...).
-// GBK-only sites would need golang.org/x/text; not worth a new dependency yet.
-func decode(body []byte, _ string) string { return string(body) }
+var charsetRe = regexp.MustCompile(`(?i)charset\s*=\s*["']?([\w-]+)`)
+
+// decode converts the body to UTF-8 using the charset from the Content-Type
+// header or, failing that, a <meta> tag. GBK/GB2312/GB18030 and Big5 are
+// handled (common on Chinese sites); anything else is assumed UTF-8.
+func decode(body []byte, contentType string) string {
+	label := ""
+	if m := charsetRe.FindStringSubmatch(contentType); m != nil {
+		label = m[1]
+	} else if m := charsetRe.FindStringSubmatch(string(body[:min(len(body), 2048)])); m != nil {
+		label = m[1]
+	}
+	var enc encoding.Encoding
+	switch strings.ToLower(label) {
+	case "gbk", "gb2312", "gb18030", "x-gbk":
+		enc = simplifiedchinese.GB18030 // superset of GBK/GB2312
+	case "big5", "big5-hkscs":
+		enc = traditionalchinese.Big5
+	}
+	if enc != nil {
+		if out, err := enc.NewDecoder().Bytes(body); err == nil {
+			return string(out)
+		}
+	}
+	return string(body)
+}
