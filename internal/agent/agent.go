@@ -461,7 +461,7 @@ func (a *Agent) decideInner(ctx context.Context, botGuid uint32, userMessage, fa
 			return fmt.Errorf("llm.ChooseTool: %w", err)
 		}
 		a.logEvent(trace)
-		if (tc.Name != "http_get" && tc.Name != "web_search") || !canResearch {
+		if (tc.Name != "http_get" && tc.Name != "web_search") || !canResearch || round >= maxResearch {
 			break
 		}
 		notes += a.runResearch(ctx, botGuid, channel, tc)
