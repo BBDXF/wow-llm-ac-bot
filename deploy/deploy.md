@@ -43,7 +43,7 @@ export WOW_LLM_DB_DSN="readonly:pass@tcp(127.0.0.1:3306)/acore_world"  # 可选,
 启动后会打印类似:
 
 ```
-gateway: bridge listening on :8787/ale-bridge, mcp listening on :8788/mcp
+gateway: bridge listening on :8787/ale-bridge, mcp listening on 127.0.0.1:8788/mcp
 ```
 
 不带 `--config` 直接运行也可以,会使用内置默认值(等价于
@@ -65,6 +65,13 @@ docker compose up -d        # 使用仓库根目录的 docker-compose.yml
   MySQL、authserver、worldserver 和 gateway。
 - Web 界面 `http://<主机>:8789`,默认账号 `admin`、密码 `wowllm`(启动日志会打印;用
   `WOW_LLM_WEBUI_PASSWORD` 覆盖)。在界面里改配置后 `docker compose restart`。
+- 首次启动经 worldserver 控制台建账号:`player1`–`player3`、`gm`(GM 3 级),密码 `wowllm`(`WOW_PLAYER_ACCOUNTS`/
+  `WOW_ACCOUNT_PASSWORD`/`WOW_GM_ACCOUNT`/`WOW_GM_PASSWORD` 可改);随机 bot 数 `WOW_RANDOM_BOTS`,默认 40。
+- 日志:游戏目录下 `*.log` 超过 `WOW_LOG_MAX_MB`(默认 50)每 5 分钟清空;compose 对容器日志做了 50MB × 3 轮转。
+- MCP 在容器内默认只听 127.0.0.1;要对外开放需设 `WOW_LLM_MCP_LISTEN=:8788` 并发布端口(无认证,慎用)。
+- 数据库 DSN 默认指向容器内 MySQL(`WOW_LLM_DB_DSN`),所以 `lookup_quest`/`lookup_item` 和在线玩家开箱可用(未在容器内实测)。
+- 升级:`docker compose pull && docker compose up -d`;命名卷不会被新镜像覆盖,数据库结构变化目前没有迁移机制。
+- 基础镜像以 `:latest` 引用,一键镜像的构建不固定基础版本。
 - 持久化:`config` 卷放 `config.yaml`,`database` 卷放游戏数据库——**必须用命名卷**,Docker 才会用镜像里
   已初始化好的数据库给空卷做初始化。
 - 不要发布 3308 端口(容器内 MySQL 的 root 没有密码)。
@@ -160,9 +167,11 @@ journalctl -u wow-llm-gateway -f
 
 可以看到:
 
-- 最近的聊天/ambient 事件和 bot 的决策(`bot_say`/`no_action`),内存环形
-  缓冲区,**不落盘**,重启后清空;
-- 当前启用 LLM 交互的 bot 列表;
+- **交互记录**:一行一条事件;同一个 bot 的一次交互(收到 → 过滤/冷却 → 模型 → 查询 →
+  回复/沉默/错误 → 投递)合为一组,显示发送者/接收者、发给模型的消息摘要、游戏内投递结果。内存缓冲,**不落盘**,重启后清空;
+- **Gateway 日志**:gateway 运行日志(最近一部分;完整日志看 `docker logs` / `journalctl`);
+- **在线角色**:汇总、在线玩家(需 `database.dsn`,排除 `RNDBOT*` 机器人账号)、已启用 LLM 的 bot;
+- **设置**页底部有完整配置只读展示(密钥只显示已设置/未设置);
 - 一个表单,编辑 `reply_min_cooldown_seconds` / `ambient_reply_probability` /
   `llm.model`。保存会把整份配置写回 `config.yaml`(**手写注释会丢失**),
   **并且需要重启 gateway 才生效**,页面会提示:

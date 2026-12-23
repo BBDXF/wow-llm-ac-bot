@@ -63,7 +63,7 @@ title: "当前支持的功能清单"
 | **API 并发控制**:`llm.max_concurrency`(默认 4)全局限制在途请求;超出的进有界优先级队列(`llm.queue_size`,默认 32),优先级 悄悄话 > 点名的队伍发言 > 其他队伍发言 > ambient;队列满时丢弃最低优先级中最旧的;排队时间计入超时(悄悄话/点名 45 秒、其他队伍发言 20 秒、ambient 15 秒),过期即放弃,不回答已过时的话题;429/5xx 按退避重试(尊重 `Retry-After`,最多 `llm.max_retries`=2 次)。队员数大于并发上限时不会失败,只是回复排队变慢,并且后面的 bot 往往能看到前面 bot 的回复 | ✅ |
 | 自定义提示词:`prompt.extra`(全员追加)、`prompt.extra_file`(从文件读,启动时读一次)、`prompt.bots.<角色名>`(单个角色追加);Web 界面可编辑 `extra`(保存后需重启)。自定义内容放在提示词最末,可调整风格/行为,但不能改写 `bot_say`/`no_action` 输出约束 | ✅ |
 | 模型"思考"模式 | ✅ | `llm.enable_thinking`,默认关闭;以 `chat_template_kwargs.enable_thinking` 发送(vLLM/SGLang/Qwen 约定),不会发给 api.openai.com;其他厂商开关用 `llm.extra_body` 合并进请求(如 DeepSeek `thinking: {type: disabled}`) |
-| 回复渠道 | ⚠️ 悄悄话事件→悄悄话回复发起者;小队聊天事件→小队频道回复;不支持喊话/公会频道 |
+| 回复渠道 | ⚠️ 悄悄话→悄悄话回复"最后一个私聊过它的人"(多人同时私聊同一 bot 会串);小队聊天→小队频道;环境评论→普通 /say;不支持公会频道。回复投递结果由 AC 回报(`bot.say_result`),失败在交互记录里标红 |
 
 ## 四、对外暴露的 MCP 工具(供任意 MCP 客户端/外部 Agent 调用,不只是内置 agent)
 
@@ -83,11 +83,15 @@ title: "当前支持的功能清单"
 |---|---|---|
 | `lookup_quest(questId)` | ✅ | `database.dsn`(或 `WOW_LLM_DB_DSN`),未配置时不注册 |
 | `lookup_item(itemId)` | ✅ | 同上 |
-| `web_search` / `http_get` | ✅ | 无需配置(免 key) |
+| `web_search(query, domain?)` | ✅(逻辑)/⚠️(搜索引擎页面解析依赖第三方页面结构,仅在内网机器验证过) | 无需配置(免 key);引擎由 `bot.search_engines` 选择(默认 so360 + bing-cn,RRF 融合、去重、降权内容农场、WoW 站提权、WoW 查询额外搜 db.nfuwow.com、前 2 条附页面摘录);百度/搜狗/DuckDuckGo 等不可用的默认关闭 |
+| `http_get(url)` | ✅ | 无需配置;GBK/GB18030/Big5 解码,简易正文抽取,拒绝内网地址 |
 
-> 注意:上面这些 MCP 工具只能被你接入的**外部** MCP 客户端调用。内置的 LLM
-> Agent 自己用的是 `bot_say` / `no_action`,以及私聊和小队回复时可用的
-> `web_search` / `http_get`(由 MCP server 提供,见 `bot.agent_tools`,无需任何 API key)。
+> **工具只在 MCP server 定义一份。** 内置 LLM agent 在进程内调用同一份注册表,由 `bot.agent_tools` 选择开放哪些
+> (默认 `web_search`、`http_get`、`lookup_quest`、`lookup_item`、`bot_query_profile`、`list_active_bots`;不含 `bot_say`——agent 有自己带频道的 `bot_say`——
+> 也不含 SOAP 两项;未注册的名字自动跳过)。研究只在私聊和点名的小队提问时可用,每次回复最多 `bot.research_max_calls`
+> 轮(默认 3,可到 10),单个工具返回截断到 3000 字,ambient 评论不开放研究。
+>
+> MCP 默认只监听 `127.0.0.1:8788` 且**无认证**;`bot_say` 没有单独开关,对外开放端口前请注意。
 
 ## 五、底层机制(基本不会再变,阶段2后定型)
 
@@ -98,7 +102,8 @@ title: "当前支持的功能清单"
 | gateway 侧同名的 `Notify`/`Call`/`RegisterNotificationHandler`/`RegisterRequestHandler` | ✅ |
 | 通知/请求处理器异步分发(避免 handler 内部回调造成死锁) | ✅ |
 | 统一启动脚本 `scripts/start.sh`(检查配置/密钥、按需编译、启动) | ✅ |
-| Web 仪表盘(事件流 + 在线 bot 列表 + 编辑 cooldown/概率/model 写回 config.yaml,**保存后需重启 gateway 生效**) | ✅,默认开启;未设密码时启动自动生成一次性密码并打印到日志 |
+| Web 控制台:**交互记录**(一行一事件,按 bot 一次交互分组,含发送者/接收者、模型消息摘要、查询、投递回执、错误)、**Gateway 日志**、**在线角色**(汇总 + 在线玩家 + LLM bot)、**设置**(热字段 + 完整配置只读,密钥打码;**保存后需重启 gateway 生效**) | ✅,默认开启;未设密码时启动自动生成一次性密码并打印到日志;在线玩家需 `database.dsn`,查询标准 AC 库表,未在真实库验证 |
+| 日志封顶:容器内游戏日志超过 `WOW_LOG_MAX_MB`(默认 50)每 5 分钟清空一次;compose 配了 json-file 轮转(50MB × 3) | ⚠️ 未在容器里实测 |
 
 ## 六、明确不支持(超出当前范围,不是遗漏)
 
