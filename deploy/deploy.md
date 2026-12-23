@@ -67,6 +67,8 @@ docker compose up -d        # 使用仓库根目录的 docker-compose.yml
   `WOW_LLM_WEBUI_PASSWORD` 覆盖)。在界面里改配置后 `docker compose restart`。
 - 首次启动经 worldserver 控制台建账号:`player1`–`player3`、`gm`(GM 3 级),密码 `wowllm`(`WOW_PLAYER_ACCOUNTS`/
   `WOW_ACCOUNT_PASSWORD`/`WOW_GM_ACCOUNT`/`WOW_GM_PASSWORD` 可改);随机 bot 数 `WOW_RANDOM_BOTS`,默认 40。
+- **playerbots 自带闲聊默认关闭**(`WOW_NATIVE_CHAT`,默认 0;设 1 保留):入口脚本每次启动改写 `playerbots.conf` 的 `RandomBotTalk`、`EnableBroadcasts`、`RandomBotSuggestDungeons`、`EnableGreet` 为 0。源码依据:bot 对悄悄话/小队/说话的预设台词回复由 `RandomBotTalk` 控制(没点名时约 1/5 概率、延迟 5–15 秒),不关会和 LLM 双回复。命令(follow、co +x 等)不受影响。关掉后所有 bot 都不再自发闲聊,包括没启用 LLM 的随机 bot。
+- 玩家在聊天里提到物品时,bot 自动打开交易窗口(`EnableAutoTradeOnItemMention`,playerbots 默认开启,`WOW_AUTO_TRADE=0` 关闭)。
 - 日志:游戏目录下 `*.log` 超过 `WOW_LOG_MAX_MB`(默认 50)每 5 分钟清空;compose 对容器日志做了 50MB × 3 轮转。
 - MCP 在容器内默认只听 127.0.0.1;要对外开放需设 `WOW_LLM_MCP_LISTEN=:8788` 并发布端口(无认证,慎用)。
 - 数据库 DSN 默认指向容器内 MySQL(`WOW_LLM_DB_DSN`),所以 `lookup_quest`/`lookup_item` 和在线玩家开箱可用(未在容器内实测)。

@@ -22,6 +22,8 @@ services:
       # First-start game accounts (skipped if they already exist):
       # WOW_PLAYER_ACCOUNTS: player1,player2,player3   (password WOW_ACCOUNT_PASSWORD, default wowllm)
       # WOW_GM_ACCOUNT: gm  /  WOW_GM_PASSWORD: wowllm  (GM level 3)
+      # WOW_NATIVE_CHAT: 0   (default 0: turn off playerbots' own chatter so only the LLM talks; 1 = keep it)
+      # WOW_AUTO_TRADE: 1    (item mentioned in chat -> bot opens a trade window; playerbots default)
       # WOW_RANDOM_BOTS: 40   (stock AzerothCore default is 100; fewer = easier debugging)
     volumes:
       - config:/config

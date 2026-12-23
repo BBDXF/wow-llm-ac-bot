@@ -146,7 +146,11 @@ type Agent struct {
 
 	// RequireCJK drops non-Chinese-leading player WHISPERS before the model (see filter.go); party chat is not filtered.
 	RequireCJK bool
-	names      map[uint32]string // bot guid -> character name (for the dashboard)
+
+	// BlockCommands keeps lines playerbots would run as commands (whispers AND party chat) away from the model; see commands.go.
+	BlockCommands bool
+	ExtraCommands []string
+	names         map[uint32]string // bot guid -> character name (for the dashboard)
 }
 
 type cachedState struct {
@@ -215,6 +219,10 @@ func (a *Agent) HandleChatEvent(params json.RawMessage) {
 		return
 	}
 
+	if a.BlockCommands && IsPlayerbotCommand(ev.Text, a.ExtraCommands) {
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindFiltered, Channel: channelWhisper, BotGuid: ev.BotGuid, From: ev.From, Text: "playerbots command: " + ev.Text})
+		return
+	}
 	if ok, why := ShouldForwardToModel(ev.Text, a.RequireCJK); !ok {
 		a.logEvent(eventlog.Entry{Kind: eventlog.KindFiltered, Channel: channelWhisper, BotGuid: ev.BotGuid, From: ev.From, Text: why + ": " + ev.Text})
 		return
@@ -274,6 +282,10 @@ func (a *Agent) HandlePartyEvent(params json.RawMessage) {
 
 	if ev.FromBot {
 		a.recordPartyLine(ev)
+		return
+	}
+	if a.BlockCommands && IsPlayerbotCommand(ev.Text, a.ExtraCommands) {
+		a.logEvent(eventlog.Entry{Kind: eventlog.KindFiltered, Channel: channelParty, BotGuid: ev.BotGuid, From: ev.From, Text: "playerbots command: " + ev.Text})
 		return
 	}
 	a.lastFrom.Store(ev.BotGuid, ev.From)

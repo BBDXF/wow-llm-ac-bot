@@ -26,10 +26,31 @@ GM_PASSWORD="${WOW_GM_PASSWORD:-wowllm}"
 RANDOM_BOTS="${WOW_RANDOM_BOTS:-40}"
 sed -i -E "s|^Playerbots\.MinRandomBots = .*|Playerbots.MinRandomBots = ${RANDOM_BOTS}|; s|^Playerbots\.MaxRandomBots = .*|Playerbots.MaxRandomBots = ${RANDOM_BOTS}|" etc/modules/playerbots.conf
 
+# playerbots' own chatter (preset replies to whispers/party/say, dungeon and
+# trade suggestions, greetings, world/trade-channel broadcasts) would answer
+# the same lines as the LLM. Off by default; WOW_NATIVE_CHAT=1 keeps it.
+# Command handling (follow, co +x, ...) is unaffected. Rewritten on every start.
+set_conf() { # key value
+  if grep -qE "^Playerbots\\.$1 *=" etc/modules/playerbots.conf; then
+    sed -i -E "s|^Playerbots\\.$1 *=.*|Playerbots.$1 = $2|" etc/modules/playerbots.conf
+  else
+    echo "Playerbots.$1 = $2" >> etc/modules/playerbots.conf
+  fi
+}
+if [ "${WOW_NATIVE_CHAT:-0}" = "1" ]; then
+  NATIVE_CHAT="on"
+else
+  NATIVE_CHAT="off"
+  for k in RandomBotTalk EnableBroadcasts RandomBotSuggestDungeons EnableGreet; do set_conf "$k" 0; done
+fi
+# Mentioning an item in chat opens a trade window with the bot (playerbots default; made explicit).
+set_conf EnableAutoTradeOnItemMention "${WOW_AUTO_TRADE:-1}"
+
 echo "================ wow-llm-ac-bot ================"
 echo "Web dashboard : http://<host>:8789   user: admin   password: ${WOW_LLM_WEBUI_PASSWORD}"
 echo "Game accounts : ${PLAYER_ACCOUNTS} (password: ${ACCOUNT_PASSWORD}); GM: ${GM_ACCOUNT} (password: ${GM_PASSWORD})"
 echo "Random bots   : ${RANDOM_BOTS} (set WOW_RANDOM_BOTS to change)"
+echo "Native bot chatter: ${NATIVE_CHAT} (WOW_NATIVE_CHAT=1 to keep); auto-trade on item mention: ${WOW_AUTO_TRADE:-1}"
 echo "Game realm    : set REALM_ADDRESS to the IP clients use (default 127.0.0.1)"
 if [ -z "${WOW_LLM_API_KEY:-}" ]; then
   echo "WARNING: WOW_LLM_API_KEY is not set -- bots cannot call the model until it is."

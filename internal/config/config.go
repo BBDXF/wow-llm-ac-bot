@@ -130,6 +130,10 @@ type BotConfig struct {
 	// else (playerbot commands, item links, English chatter) is still handled
 	// natively by the game and simply never reaches the LLM.
 	RequireCJK bool `yaml:"require_cjk"`
+	// BlockCommands: whispers and party lines that playerbots would run as commands (follow, co +tank, ...)
+	// are not sent to the model (recorded as "filtered"); the game still executes them. ExtraCommands adds names.
+	BlockCommands bool     `yaml:"block_commands"`
+	ExtraCommands []string `yaml:"extra_commands"`
 
 	// AgentTools names the MCP tools the bot's own model may call on
 	// whispers / party questions (never ambient remarks). Default
@@ -214,7 +218,7 @@ func Default() Config {
 			QueueSize:      32,
 			MaxRetries:     2,
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, AgentTools: []string{"web_search", "http_get", "lookup_quest", "lookup_item", "bot_query_profile", "list_active_bots"}, ResearchCalls: 3, SearchEngines: []string{"so360", "bing-cn"}, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, BlockCommands: true, AgentTools: []string{"web_search", "http_get", "lookup_quest", "lookup_item", "bot_query_profile", "list_active_bots"}, ResearchCalls: 3, SearchEngines: []string{"so360", "bing-cn"}, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
 		SOAP: SOAPConfig{
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",

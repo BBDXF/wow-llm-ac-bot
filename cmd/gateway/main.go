@@ -117,6 +117,7 @@ func main() {
 	ag.ContextResetRatio = cfg.Bot.ContextResetRatio
 	ag.HistoryLines = cfg.Bot.PartyHistoryLines
 	ag.RequireCJK = cfg.Bot.RequireCJK
+	ag.BlockCommands, ag.ExtraCommands = cfg.Bot.BlockCommands, cfg.Bot.ExtraCommands
 	ag.ResearchCalls = cfg.Bot.ResearchCalls
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 

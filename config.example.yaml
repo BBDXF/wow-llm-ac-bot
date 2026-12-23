@@ -85,6 +85,11 @@ bot:
   # bare item links and English chatter are skipped here -- the game still
   # handles them natively. Set false if players chat in English.
   require_cjk: true
+  # Lines playerbots would run as commands (follow, stay, co +tank, stats, ...)
+  # are never sent to the model, in whispers AND party chat (the game still
+  # executes them; recorded as "filtered"). extra_commands adds more names.
+  block_commands: true
+  extra_commands: []
   # MCP tools the bot's own model may call when answering whispers / party
   # questions (never ambient remarks). Tools are defined once, in the MCP
   # server. Empty list = no research. Names that are not registered (lookup_*
