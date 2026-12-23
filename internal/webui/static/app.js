@@ -283,6 +283,7 @@
       if (e.botGuid) {
         seenBots.set(String(e.botGuid), e.botName || seenBots.get(String(e.botGuid)) || '');
       }
+      attachGroup(e);
       events.push(e);
     }
     if (list.length) lastEventId = list[list.length - 1].id;
@@ -297,6 +298,26 @@
         if (id && id < minId) row.remove();
       }
     }
+  }
+
+  // 一次交互 = 同一个 bot 上：收到/事件 →（过滤/冷却）→ 模型 → 查询* → 回复/沉默/错误 → 投递。
+  // 后端事件没有关联 id，按 bot + 时间顺序归组：入口事件开新组，其余挂到该 bot 最近一组；
+  // 该组已出结果（回复/沉默/错误/过滤/冷却）后再来的非投递事件另起一组。
+  const INCOMING = new Set(['chat_in', 'party_in', 'ambient_in', 'filtered']);
+  const TERMINAL = new Set(['bot_say', 'no_action', 'error', 'filtered', 'cooldown_skip']);
+  const lastGroup = new Map(); // botGuid -> group
+
+  function attachGroup(e) {
+    const key = String(e.botGuid || '');
+    let g = key ? lastGroup.get(key) : null;
+    const fresh = !g || INCOMING.has(e.kind) ||
+      (e.kind !== 'delivery' && g.events.some((x) => TERMINAL.has(x.kind)));
+    if (fresh) {
+      g = { events: [], collapsed: false, node: null };
+      if (key && e.kind !== 'session_reset') lastGroup.set(key, g);
+    }
+    g.events.push(e);
+    e._g = g;
   }
 
   async function pollEvents() {
@@ -387,7 +408,8 @@
       if (um) body.append(um);
       if (e.error) body.append(el('div', 'dec-error', e.error));
       main.classList.add('ln-click');
-      main.addEventListener('click', () => { body.hidden = !body.hidden; row.classList.toggle('is-open', !body.hidden); });
+      if (e._open) { body.hidden = false; row.classList.add('is-open'); }
+      main.addEventListener('click', () => { body.hidden = !body.hidden; e._open = !body.hidden; row.classList.toggle('is-open', !body.hidden); });
       row.append(body);
     }
     return row;
@@ -402,47 +424,78 @@
     return b;
   }
 
+  const GROUP_STATUS = {
+    error: ['错误', 'err'], bot_say: ['回复', 'say'], no_action: ['沉默', 'skip'],
+    filtered: ['过滤', 'skip'], cooldown_skip: ['冷却', 'skip'],
+  };
+
+  function buildGroup(g) {
+    const evs = g.events.filter((e) => kindVisible(e) && convMatches(e));
+    if (evs.length === 0) return null;
+    if (g.events.length === 1) return buildRow(evs[0]);
+
+    const first = g.events[0];
+    let status = ['处理中', 'proc'];
+    let reply = '';
+    for (const e of g.events) {
+      if (GROUP_STATUS[e.kind]) status = GROUP_STATUS[e.kind];
+      if (e.kind === 'bot_say') reply = e.text || '';
+      if (e.kind === 'delivery' && e.error) status = ['投递失败', 'err'];
+    }
+    const node = el('div', 'grp' + (g.collapsed ? ' is-collapsed' : ''));
+    node.dataset.id = first.id;
+    const head = el('div', 'ln-main grp-head ln-click ln-' + status[1]);
+    const label = INCOMING.has(first.kind) ? rowText(first) : rowText(g.events.find((e) => e.kind === 'bot_say') || first);
+    const text = label + (reply && INCOMING.has(first.kind) ? '  ⇒  ' + reply : '');
+    head.append(
+      el('span', 'ln-time', fmtTime(first.time)),
+      el('span', 'ln-bot', first.botName || 'bot ' + first.botGuid),
+      el('span', 'ln-ch', CHANNEL_LABEL[first.channel] || ''),
+      el('span', 'ln-stage', status[0]),
+      el('span', 'ln-text', text),
+    );
+    head.addEventListener('click', () => { g.collapsed = !g.collapsed; node.classList.toggle('is-collapsed', g.collapsed); });
+    const body = el('div', 'grp-body');
+    for (const e of evs) body.append(buildRow(e));
+    node.append(head, body);
+    return node;
+  }
+
+  function placeGroup(g, listEl) {
+    const n = buildGroup(g);
+    if (g.node && g.node.isConnected) {
+      if (n) g.node.replaceWith(n); else g.node.remove();
+    } else if (n) {
+      listEl.append(n);
+    }
+    g.node = n;
+  }
+
   function renderNewEvents(list) {
     if (state.view !== 'conversations') return;
     const scrollEl = $('#convScroll');
     const stick = atBottom(scrollEl);
-    const frag = document.createDocumentFragment();
-    let added = 0;
-    for (const e of list) {
-      if (!kindVisible(e) || !convMatches(e)) continue;
-      frag.append(buildRow(e));
-      added++;
-    }
-    if (added) {
-      $('#convList').append(frag);
-      if (stick) scrollEl.scrollTop = scrollEl.scrollHeight;
-    }
+    const listEl = $('#convList');
+    const touched = new Set();
+    for (const e of list) if (e._g) touched.add(e._g);
+    for (const g of touched) placeGroup(g, listEl);
+    if (stick) scrollEl.scrollTop = scrollEl.scrollHeight;
   }
 
   function renderConversations() {
     const listEl = $('#convList');
     listEl.textContent = '';
-    const frag = document.createDocumentFragment();
+    const seen = new Set();
     for (const e of events) {
-      if (!kindVisible(e) || !convMatches(e)) continue;
-      frag.append(buildRow(e));
+      const g = e._g;
+      if (!g || seen.has(g)) continue;
+      seen.add(g);
+      g.node = null;
+      placeGroup(g, listEl);
     }
-    listEl.append(frag);
     updateConvEmpty();
     const scrollEl = $('#convScroll');
     scrollEl.scrollTop = scrollEl.scrollHeight;
-  }
-
-  function convFiltersActive() {
-    const c = state.conv;
-    return c.q !== '' || c.bot !== '' || c.channel !== '' ||
-      Object.values(c.groups).some((v) => !v);
-  }
-
-  function kindVisible(e) {
-    const g = KIND_GROUP[e.kind];
-    if (g === undefined) return true;
-    return state.conv.groups[g] === true;
   }
 
   function updateConvEmpty() {

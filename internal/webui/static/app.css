@@ -980,3 +980,12 @@ select.input { cursor: pointer; }
 .ln-err .ln-text, .ln-fail .ln-text { color: var(--red-strong); }
 .ln-detail { padding: 4px 14px 10px 14px; }
 @media (max-width: 700px) { .ln-main { grid-template-columns: 56px 1fr 44px; } .ln-bot, .ln-ch { display: none; } }
+
+/* 一次交互的分组 */
+.grp { border-bottom: 1px solid var(--border-soft); background: var(--panel); margin: 4px 0; }
+.grp-head { font-weight: 500; }
+.grp-head .ln-text::before { content: "▾ "; color: var(--text-faint); }
+.grp.is-collapsed .grp-head .ln-text::before { content: "▸ "; }
+.grp.is-collapsed .grp-body { display: none; }
+.grp-body { margin-left: 22px; border-left: 2px solid var(--border); }
+.grp-body .ln { border-bottom: 0; }
