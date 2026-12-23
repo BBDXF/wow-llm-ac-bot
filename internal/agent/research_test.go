@@ -38,7 +38,7 @@ func TestResearchLoopFetchesThenAnswers(t *testing.T) {
 	l := &seqLLM{steps: []llm.ToolCall{tc("http_get", `{"url":"https://x.test/q"}`), tc("bot_say", `{"text":"治疗石能回血"}`)}}
 	fb := &fakeBridge{}
 	a := New(l, fb, 0)
-	a.Fetch = func(ctx context.Context, u string) (string, error) { return "治疗石: 恢复生命", nil }
+	a.Research, a.ResearchTools = fakeTools{out: "治疗石: 恢复生命"}, []string{"http_get"}
 	if err := a.DecideChat(context.Background(), ChatEvent{BotGuid: 1, From: "A", Text: "治疗石是什么"}); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestResearchLoopFetchesThenAnswers(t *testing.T) {
 func TestResearchIsCappedAndFailuresReachTheModel(t *testing.T) {
 	l := &seqLLM{steps: []llm.ToolCall{tc("http_get", `{"url":"https://x.test"}`)}}
 	a := New(l, &fakeBridge{}, 0)
-	a.Fetch = func(ctx context.Context, u string) (string, error) { return "", errors.New("HTTP 503") }
+	a.Research, a.ResearchTools = fakeTools{err: errors.New("HTTP 503")}, []string{"http_get"}
 	_ = a.DecideChat(context.Background(), ChatEvent{BotGuid: 1, From: "A", Text: "q"})
 	if len(l.msgs) != maxResearch+1 {
 		t.Fatalf("expected %d model calls, got %d", maxResearch+1, len(l.msgs))
@@ -73,7 +73,7 @@ func TestResearchIsCappedAndFailuresReachTheModel(t *testing.T) {
 func TestNoResearchToolForAmbientOrWhenDisabled(t *testing.T) {
 	l := &seqLLM{steps: []llm.ToolCall{tc("no_action", `{}`)}}
 	a := New(l, &fakeBridge{}, 0)
-	a.Fetch = func(ctx context.Context, u string) (string, error) { return "x", nil }
+	a.Research, a.ResearchTools = fakeTools{out: "x"}, []string{"http_get"}
 	_ = a.DecideAmbient(context.Background(), AmbientEvent{BotGuid: 1, Kind: "kill", Detail: "wolf"})
 	for _, n := range l.tools[0] {
 		if n == "http_get" {
@@ -81,11 +81,28 @@ func TestNoResearchToolForAmbientOrWhenDisabled(t *testing.T) {
 		}
 	}
 	l2 := &seqLLM{steps: []llm.ToolCall{tc("no_action", `{}`)}}
-	b := New(l2, &fakeBridge{}, 0) // Fetch nil
+	b := New(l2, &fakeBridge{}, 0) // no Research source
 	_ = b.DecideChat(context.Background(), ChatEvent{BotGuid: 1, From: "A", Text: "hi"})
 	for _, n := range l2.tools[0] {
 		if n == "http_get" {
-			t.Fatal("http_get must be off when Fetch is nil")
+			t.Fatal("research must be off without a tool source")
 		}
 	}
+}
+
+type fakeTools struct {
+	out string
+	err error
+}
+
+func (f fakeTools) LLMTools(names []string) []llm.Tool {
+	var out []llm.Tool
+	for _, n := range names {
+		out = append(out, llm.Tool{Name: n})
+	}
+	return out
+}
+
+func (f fakeTools) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	return f.out, f.err
 }

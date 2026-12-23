@@ -10,7 +10,10 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+
+	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 )
 
 // Tool is one MCP tool: a name, description, a JSON Schema for its
@@ -144,7 +147,7 @@ func (s *Server) handleToolsCall(w http.ResponseWriter, ctx context.Context, req
 
 	writeJSON(w, rpcResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{
 		"isError": false,
-		"content": []map[string]any{{"type": "text", "text": mustJSON(result)}},
+		"content": []map[string]any{{"type": "text", "text": textOf(result)}},
 	}})
 }
 
@@ -159,4 +162,40 @@ func mustJSON(v any) string {
 		return ""
 	}
 	return string(b)
+}
+
+// textOf renders a handler result as MCP text content: strings as-is, anything
+// else as JSON.
+func textOf(v any) string {
+	if str, ok := v.(string); ok {
+		return str
+	}
+	return mustJSON(v)
+}
+
+// Call runs a registered tool in-process (no HTTP) and returns its text
+// result. The built-in agent uses this so MCP stays the single place where
+// tools are defined and maintained.
+func (s *Server) Call(ctx context.Context, name string, args json.RawMessage) (string, error) {
+	t, ok := s.tools[name]
+	if !ok {
+		return "", fmt.Errorf("unknown tool: %s", name)
+	}
+	result, err := t.Handler(ctx, args)
+	if err != nil {
+		return "", err
+	}
+	return textOf(result), nil
+}
+
+// LLMTools returns the named registered tools in the LLM client's tool shape
+// (names that are not registered are skipped), in the order given.
+func (s *Server) LLMTools(names []string) []llm.Tool {
+	var out []llm.Tool
+	for _, n := range names {
+		if t, ok := s.tools[n]; ok {
+			out = append(out, llm.Tool{Name: t.Name, Description: t.Description, Parameters: t.InputSchema})
+		}
+	}
+	return out
 }

@@ -117,13 +117,7 @@ func main() {
 	ag.ContextResetRatio = cfg.Bot.ContextResetRatio
 	ag.HistoryLines = cfg.Bot.PartyHistoryLines
 	ag.RequireCJK = cfg.Bot.RequireCJK
-	if cfg.Bot.WebFetch {
-		wf := webfetch.New()
-		wf.Engines = cfg.Bot.SearchEngines
-		ag.ResearchCalls = cfg.Bot.ResearchCalls
-		ag.Fetch = wf.Get
-		ag.Search = wf.Search
-	}
+	ag.ResearchCalls = cfg.Bot.ResearchCalls
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 
 	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/
@@ -162,6 +156,10 @@ func main() {
 		mcpFetch.Engines = cfg.Bot.SearchEngines
 		mcpserver.RegisterWebTools(mcpSrv, mcpFetch)
 	}
+
+	// The built-in agent uses the very same tool registry, in-process.
+	ag.Research = mcpSrv
+	ag.ResearchTools = cfg.Bot.AgentTools
 
 	bridgeHTTP := &http.Server{Addr: cfg.Bridge.Listen, Handler: withPath(cfg.Bridge.Path, bridgeSrv)}
 	mcpHTTP := &http.Server{Addr: cfg.MCP.Listen, Handler: withPath(cfg.MCP.Path, mcpSrv)}

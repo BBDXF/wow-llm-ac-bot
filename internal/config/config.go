@@ -131,9 +131,10 @@ type BotConfig struct {
 	// natively by the game and simply never reaches the LLM.
 	RequireCJK bool `yaml:"require_cjk"`
 
-	// WebFetch gives the model an http_get tool (any public site; internal
-	// addresses refused) for player-initiated whispers/party questions.
-	WebFetch bool `yaml:"web_fetch"`
+	// AgentTools names the MCP tools the bot's own model may call on
+	// whispers / party questions (never ambient remarks). Default
+	// web_search + http_get; empty turns research off.
+	AgentTools []string `yaml:"agent_tools"`
 	// ResearchCalls caps web_search/http_get calls per reply (default 3, max 10).
 	ResearchCalls int `yaml:"research_max_calls"`
 	// SearchEngines lists the free search engines used by web_search. Default
@@ -211,7 +212,7 @@ func Default() Config {
 			QueueSize:      32,
 			MaxRetries:     2,
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, WebFetch: true, ResearchCalls: 3, SearchEngines: []string{"so360", "bing-cn"}, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, AgentTools: []string{"web_search", "http_get"}, ResearchCalls: 3, SearchEngines: []string{"so360", "bing-cn"}, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
 		SOAP: SOAPConfig{
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",

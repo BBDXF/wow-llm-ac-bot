@@ -113,3 +113,19 @@ func TestWebToolsRegisteredAndCallable(t *testing.T) {
 		t.Fatalf("http_get not served: %s", resp)
 	}
 }
+
+func TestInProcessCallAndLLMToolsShareTheRegistry(t *testing.T) {
+	s := NewServer()
+	RegisterWebTools(s, fakeWeb{})
+	tools := s.LLMTools([]string{"http_get", "missing", "web_search"})
+	if len(tools) != 2 || tools[0].Name != "http_get" || tools[1].Name != "web_search" || len(tools[0].Parameters) == 0 {
+		t.Fatalf("unexpected tools: %+v", tools)
+	}
+	out, err := s.Call(context.Background(), "http_get", []byte(`{"url":"https://x.test"}`))
+	if err != nil || out != "page:https://x.test" {
+		t.Fatalf("Call: %q %v", out, err)
+	}
+	if _, err := s.Call(context.Background(), "nope", nil); err == nil {
+		t.Fatal("unknown tool must error")
+	}
+}

@@ -85,10 +85,11 @@ bot:
   # bare item links and English chatter are skipped here -- the game still
   # handles them natively. Set false if players chat in English.
   require_cjk: true
-  # Let the model look WoW facts up itself (tool "http_get": any public
-  # website; internal/LAN addresses are refused). Only for whispers and party
-  # questions, never for ambient remarks. Adds latency to those answers.
-  web_fetch: true
+  # MCP tools the bot's own model may call when answering whispers / party
+  # questions (never ambient remarks). Tools are defined once, in the MCP
+  # server. Empty list = no research. lookup_quest / lookup_item can be added
+  # when database.dsn is set.
+  agent_tools: [web_search, http_get]
   # Max web_search/http_get calls per reply (sequential, default 3, max 10).
   research_max_calls: 3
   # Free search engines for web_search. 360/Bing-CN work from mainland

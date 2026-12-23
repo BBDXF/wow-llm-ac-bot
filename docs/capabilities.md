@@ -87,7 +87,7 @@ title: "当前支持的功能清单"
 
 > 注意:上面这些 MCP 工具只能被你接入的**外部** MCP 客户端调用。内置的 LLM
 > Agent 自己用的是 `bot_say` / `no_action`,以及私聊和小队回复时可用的
-> `web_search` / `http_get`(见 `bot.web_fetch`,无需任何 API key)。
+> `web_search` / `http_get`(由 MCP server 提供,见 `bot.agent_tools`,无需任何 API key)。
 
 ## 五、底层机制(基本不会再变,阶段2后定型)
 

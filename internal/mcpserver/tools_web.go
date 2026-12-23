@@ -35,7 +35,7 @@ func RegisterWebTools(s *Server, w WebTools) {
 			if err != nil {
 				return nil, fmt.Errorf("web search failed: %w", err)
 			}
-			return map[string]any{"results": out}, nil
+			return out, nil
 		},
 	})
 	s.Register(Tool{
@@ -55,7 +55,7 @@ func RegisterWebTools(s *Server, w WebTools) {
 			if err != nil {
 				return nil, fmt.Errorf("fetch failed: %w", err)
 			}
-			return map[string]any{"text": out}, nil
+			return out, nil
 		},
 	})
 }
