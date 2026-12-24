@@ -83,6 +83,7 @@ export WOW_LLM_API_KEY=sk-...
 | [`config.example.yaml`](config.example.yaml) | 全部配置项,带注释 |
 | [`docs/playerbots-commands.md`](docs/playerbots-commands.md) | playerbots 常用命令汇总:`nc` / `co` 策略、让 bot 自己练级做任务 |
 | [`docs/client-and-addons.md`](docs/client-and-addons.md) | 3.3.5a 客户端、中文客户端注意点、大脚/ElvUI 等插件包、playerbots 配套插件及其对本项目的影响 |
+| [`docs/webui-design.md`](docs/webui-design.md) | 控制台的布局、设置页结构、游戏参数、配色与对比度、接口一览 |
 | [`docs/repos.md`](docs/repos.md) | 三个仓库如何分工 |
 | [`docs/design.md`](docs/design.md) | 早期调研与设计论证(历史文档,以 capabilities 为准) |
 
