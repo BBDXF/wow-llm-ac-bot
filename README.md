@@ -62,6 +62,14 @@ docker compose up -d
 
 设计说明见 [`docs/webui-design.md`](docs/webui-design.md)。
 
+> 以下截图的数据是演示用的假数据(预览环境未连接游戏服务器)。
+
+![交互记录(浅色)](docs/images/conversations-light.png)
+![交互记录(深色)](docs/images/conversations-dark.png)
+![bot 等级分布](docs/images/settings-levels.png)
+![拍卖行机器人](docs/images/settings-ahbot.png)
+![关于](docs/images/about.png)
+
 ## 不用 Docker 运行
 
 ```bash
