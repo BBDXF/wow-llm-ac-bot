@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>wow-llm-ac-bot · 控制台</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1119'/%3E%3Cpath d='M6 9l4 14 6-9 6 9 4-14' stroke='%23e8b34b' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f18'/%3E%3Cpath d='M6 9l4 14 6-9 6 9 4-14' stroke='%23e7b558' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -23,6 +23,14 @@
   <div class="statusbar" id="statusbar">
     <span class="chip"><span class="dot"></span>加载中…</span>
   </div>
+  <button class="btn btn-ghost btn-about" id="aboutBtn" type="button" title="关于本项目" aria-haspopup="dialog">
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.4" fill="none" stroke="currentColor" stroke-width="1.4"/>
+      <path d="M8 7.4v3.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+      <circle cx="8" cy="4.7" r="1" fill="currentColor"/>
+    </svg>
+    <span>关于</span>
+  </button>
 </header>
 
 <div class="alerts" id="alerts" hidden></div>
@@ -234,90 +242,149 @@
 
   <!-- ═══════════ 设置 ═══════════ -->
   <section class="view" id="view-settings">
-    <div class="scroll">
-      <form class="settings" id="cfgForm" autocomplete="off">
-        <div class="alert" id="cfgAlert" hidden></div>
+    <div class="settings-layout">
 
-        <div class="field">
-          <label for="cfgCooldown">reply_min_cooldown_seconds</label>
-          <input class="input" type="number" min="0" step="1" id="cfgCooldown" name="replyMinCooldownSeconds">
-          <p class="hint">同一个 bot 两次回复之间的最小冷却时间（秒），0 表示不限制。</p>
+      <nav class="settings-nav" id="settingsNav" aria-label="设置分组">
+        <button class="snav-item is-active" data-sec="basic" type="button">基础配置</button>
+        <button class="snav-item" data-sec="levels" data-panel="levelPanel" type="button" hidden>bot 等级分布</button>
+        <div class="snav-group" data-panel="paramsPanel" hidden>
+          <span class="snav-label">游戏参数</span>
+          <!-- 各组按钮由 app.js 按 /api/gameparams 的 group 填入 -->
+        </div>
+        <button class="snav-item" data-sec="restart" data-panel="restartPanel" type="button" hidden>延后重启</button>
+        <button class="snav-item" data-sec="fullcfg" type="button">完整配置（只读）</button>
+      </nav>
+
+      <div class="scroll settings-content" id="settingsContent">
+
+        <form class="setsec settings" id="cfgForm" data-sec="basic" autocomplete="off">
+          <div class="alert" id="cfgAlert" hidden></div>
+
+          <div class="field">
+            <label for="cfgCooldown">reply_min_cooldown_seconds</label>
+            <input class="input" type="number" min="0" step="1" id="cfgCooldown" name="replyMinCooldownSeconds">
+            <p class="hint">同一个 bot 两次回复之间的最小冷却时间（秒），0 表示不限制。</p>
+          </div>
+
+          <div class="field">
+            <label for="cfgAmbient">ambient_reply_probability</label>
+            <input class="input" type="number" min="0" max="1" step="0.01" id="cfgAmbient" name="ambientReplyProbability">
+            <p class="hint">环境事件（击杀、拾取、切等级地图等）触发 bot 插话的概率，0–1 之间。</p>
+          </div>
+
+          <div class="field">
+            <label for="cfgModel">llm model</label>
+            <input class="input input-mono" type="text" id="cfgModel" name="llmModel" placeholder="例如 claude-sonnet-4.5">
+            <p class="hint">使用的 LLM 模型名，需与 llm.base_url 对应的服务商匹配。</p>
+          </div>
+
+          <div class="field">
+            <label for="cfgPrompt">额外提示词</label>
+            <textarea class="input input-mono" id="cfgPrompt" name="promptExtra" rows="8" placeholder="追加到每个 bot 的 system prompt…"></textarea>
+            <p class="hint">追加到每个 bot 的 system prompt 末尾；单个角色单独的提示词请在 config.yaml 的 prompt.bots 里写。</p>
+          </div>
+
+          <div class="settings-actions">
+            <button class="btn btn-primary" type="submit" id="cfgSave">保存</button>
+            <span class="hint">保存到 config.yaml，重启 gateway 后生效。</span>
+          </div>
+        </form>
+
+        <section class="setsec" data-sec="levels" id="levelPanel" hidden>
+          <div class="setsec-head">
+            <h2>bot 等级分布</h2>
+            <p class="note">每次启动游戏服务器后会自动按真人平均等级分配一次:60% 的随机 bot 在平均等级上下 10 级,10% 更低,30% 更高。不会定时重算(重新定级会打断 bot 当前的进度)。想现在重算,点下面的按钮;bot 会在几分钟内陆续调整(playerbots 自己渐进处理)。</p>
+          </div>
+          <div class="olist">
+            <div class="cmdrow"><span id="levelInfo" class="cmddesc">读取中…</span></div>
+            <div class="cmdrow"><button class="btn" id="levelApply" type="button">按当前真人等级重新分配 bot 等级</button><span id="levelMsg" class="hint"></span></div>
+          </div>
+        </section>
+
+        <!-- 游戏参数：各组小节由 app.js 填入（#paramsPanel 整体随接口支持情况显示/隐藏） -->
+        <div id="paramsPanel" hidden></div>
+
+        <!-- 游戏参数的吸底保存条：只在参数小节激活时显示 -->
+        <div class="params-bar" id="paramsBar" hidden>
+          <span class="params-dirty" id="paramsDirty"></span>
+          <span class="params-bar-note">保存后写入 gameparams.env，<b>重启游戏服务器后生效</b>。</span>
+          <span class="hint params-msg" id="paramsMsg"></span>
+          <button class="btn btn-ghost" id="paramsToRestart" type="button" hidden>去延后重启 →</button>
+          <button class="btn btn-primary" id="paramsSave" type="button">保存</button>
         </div>
 
-        <div class="field">
-          <label for="cfgAmbient">ambient_reply_probability</label>
-          <input class="input" type="number" min="0" max="1" step="0.01" id="cfgAmbient" name="ambientReplyProbability">
-          <p class="hint">环境事件（击杀、拾取、切等级地图等）触发 bot 插话的概率，0–1 之间。</p>
-        </div>
+        <section class="setsec" data-sec="restart" id="restartPanel" hidden>
+          <div class="setsec-head">
+            <h2>延后重启</h2>
+            <p class="note">改了配置要重启 gateway 才生效(几秒,期间 bot 不回话);重启游戏服务器大约几分钟,玩家会掉线,游戏里会有服务器自己的倒计时提示。延后可以让你先通知玩家。</p>
+          </div>
+          <div class="olist">
+            <div class="cmdrow"><span class="cmddesc rst-label">Gateway</span>
+              <select id="rstGwDelay" class="input"><option value="5">立即(5 秒)</option><option value="60">1 分钟后</option><option value="300">5 分钟后</option><option value="600">10 分钟后</option><option value="1800">30 分钟后</option><option value="3600">1 小时后</option></select>
+              <button class="btn" id="rstGw" type="button">重启 gateway</button>
+              <span id="rstGwState" class="hint"></span></div>
+            <div class="cmdrow"><span class="cmddesc rst-label">游戏服务器</span>
+              <select id="rstSrvDelay" class="input"><option value="5">立即(5 秒)</option><option value="60">1 分钟后</option><option value="300">5 分钟后</option><option value="600">10 分钟后</option><option value="1800">30 分钟后</option><option value="3600">1 小时后</option></select>
+              <button class="btn" id="rstSrv" type="button">重启游戏服务器</button>
+              <span id="rstSrvState" class="hint"></span></div>
+          </div>
+        </section>
 
-        <div class="field">
-          <label for="cfgModel">llm model</label>
-          <input class="input input-mono" type="text" id="cfgModel" name="llmModel" placeholder="例如 claude-sonnet-4.5">
-          <p class="hint">使用的 LLM 模型名，需与 llm.base_url 对应的服务商匹配。</p>
-        </div>
+        <section class="setsec" data-sec="fullcfg">
+          <div class="setsec-head">
+            <h2>完整配置（只读）</h2>
+            <p class="note">这些参数只能编辑 config.yaml（或环境变量）后重启 gateway；上面的表单只写回少数热字段。密钥类参数只显示「已设置 / 未设置」或打码后的值，不会暴露内容。</p>
+          </div>
+          <div class="fullcfg-body" id="fullCfgBody">
+            <p class="hint">加载中…</p>
+          </div>
+        </section>
 
-        <div class="field">
-          <label for="cfgPrompt">额外提示词</label>
-          <textarea class="input input-mono" id="cfgPrompt" name="promptExtra" rows="8" placeholder="追加到每个 bot 的 system prompt…"></textarea>
-          <p class="hint">追加到每个 bot 的 system prompt 末尾；单个角色单独的提示词请在 config.yaml 的 prompt.bots 里写。</p>
-        </div>
-
-        <div class="settings-actions">
-          <button class="btn btn-primary" type="submit" id="cfgSave">保存</button>
-          <span class="hint">保存到 config.yaml，重启 gateway 后生效。</span>
-        </div>
-      </form>
-
-      <div class="fullcfg" id="levelPanel" hidden>
-        <div class="fullcfg-head">
-          <h2>bot 等级分布</h2>
-          <p class="note">每次启动游戏服务器后会自动按真人平均等级分配一次:60% 的随机 bot 在平均等级上下 10 级,10% 更低,30% 更高。不会定时重算(重新定级会打断 bot 当前的进度)。想现在重算,点下面的按钮;bot 会在几分钟内陆续调整(playerbots 自己渐进处理)。</p>
-        </div>
-        <div class="olist">
-          <div class="cmdrow"><span id="levelInfo" class="cmddesc">读取中…</span></div>
-          <div class="cmdrow"><button class="btn" id="levelApply" type="button">按当前真人等级重新分配 bot 等级</button><span id="levelMsg" class="hint"></span></div>
-        </div>
-      </div>
-
-      <div class="fullcfg" id="paramsPanel" hidden>
-        <div class="fullcfg-head">
-          <h2>游戏参数</h2>
-          <p class="note">留空 = 用默认值。保存后写入 /config/gameparams.env,<b>重启游戏服务器后生效</b>(见下方「延后重启」)。这里的值优先于 docker 环境变量。</p>
-        </div>
-        <div class="olist" id="paramsList"></div>
-        <div class="olist"><div class="cmdrow"><button class="btn" id="paramsSave" type="button">保存</button><span id="paramsMsg" class="hint"></span></div></div>
-      </div>
-
-      <div class="fullcfg" id="restartPanel" hidden>
-        <div class="fullcfg-head">
-          <h2>延后重启</h2>
-          <p class="note">改了配置要重启 gateway 才生效(几秒,期间 bot 不回话);重启游戏服务器大约几分钟,玩家会掉线,游戏里会有服务器自己的倒计时提示。延后可以让你先通知玩家。</p>
-        </div>
-        <div class="olist">
-          <div class="cmdrow"><span class="cmddesc" style="min-width:130px">Gateway</span>
-            <select id="rstGwDelay" class="input"><option value="5">立即(5 秒)</option><option value="60">1 分钟后</option><option value="300">5 分钟后</option><option value="600">10 分钟后</option><option value="1800">30 分钟后</option><option value="3600">1 小时后</option></select>
-            <button class="btn" id="rstGw" type="button">重启 gateway</button>
-            <span id="rstGwState" class="hint"></span></div>
-          <div class="cmdrow"><span class="cmddesc" style="min-width:130px">游戏服务器</span>
-            <select id="rstSrvDelay" class="input"><option value="5">立即(5 秒)</option><option value="60">1 分钟后</option><option value="300">5 分钟后</option><option value="600">10 分钟后</option><option value="1800">30 分钟后</option><option value="3600">1 小时后</option></select>
-            <button class="btn" id="rstSrv" type="button">重启游戏服务器</button>
-            <span id="rstSrvState" class="hint"></span></div>
-        </div>
-      </div>
-
-      <div class="fullcfg">
-        <div class="fullcfg-head">
-          <h2>完整配置（只读）</h2>
-          <p class="note">这些参数只能编辑 config.yaml（或环境变量）后重启 gateway；上面的表单只写回少数热字段。密钥类参数只显示「已设置 / 未设置」或打码后的值，不会暴露内容。</p>
-        </div>
-        <div class="fullcfg-body" id="fullCfgBody">
-          <p class="hint">加载中…</p>
-        </div>
       </div>
     </div>
   </section>
 
 </main>
+
+<dialog class="about" id="aboutDialog" aria-labelledby="aboutTitle">
+  <div class="about-head">
+    <h2 id="aboutTitle">关于</h2>
+    <button class="about-close" id="aboutClose" type="button" aria-label="关闭">
+      <svg viewBox="0 0 14 14" width="13" height="13" aria-hidden="true">
+        <path d="M2.5 2.5l9 9M11.5 2.5l-9 9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+    </button>
+  </div>
+  <div class="about-body">
+    <p class="about-lede"><b>Wow_LLM_AC_BOT</b> —— 让 AzerothCore + mod-playerbots 的机器人用大模型说话。</p>
+
+    <h3 class="about-h">相关仓库</h3>
+    <ul class="about-repos">
+      <li>
+        <a href="https://github.com/BBDXF/wow-llm-ac-bot" target="_blank" rel="noopener noreferrer">BBDXF/wow-llm-ac-bot</a>
+        <span>网关、控制台、Lua 脚本、文档（本项目）</span>
+      </li>
+      <li>
+        <a href="https://github.com/BBDXF/AzerothCore-portable-builds" target="_blank" rel="noopener noreferrer">BBDXF/AzerothCore-portable-builds</a>
+        <span>基础镜像 / 便携构建</span>
+      </li>
+      <li>
+        <a href="https://github.com/BBDXF/mod-llm-bridge" target="_blank" rel="noopener noreferrer">BBDXF/mod-llm-bridge</a>
+        <span>AzerothCore 端桥接模块</span>
+      </li>
+    </ul>
+
+    <h3 class="about-h">Docker 镜像</h3>
+    <p class="about-mono">ghcr.io/bbdxf/wow-llm-ac-bot（一键镜像）<br>ghcr.io/bbdxf/azerothcore-portable（基础镜像）</p>
+
+    <div class="about-license">
+      <p><b>本项目仅供学习与研究使用，禁止用于商业用途。</b></p>
+      <p>欢迎贡献代码、提 Issue 和改进意见（GitHub Issues / Pull Request）。</p>
+    </div>
+
+    <p class="about-upstream">本项目基于上游项目 AzerothCore 与 mod-playerbots 构建，它们保留各自的许可证。</p>
+  </div>
+</dialog>
 
 <script src="/static/app.js"></script>
 </body>

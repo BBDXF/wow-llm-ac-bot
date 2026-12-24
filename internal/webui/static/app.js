@@ -133,6 +133,7 @@
     conv: { q: '', bot: '', channel: '', groups: { human: true, reply: true, process: true, silent: true, error: true, system: true } },
     logFilter: '',
     logPaused: false,
+    settingsSec: 'basic',   // 设置页当前分组（可能是 'params:组名'，加载完成前允许指向还没出现的小节）
   };
 
   const events = [];            // 事件缓冲（含 _decision 关联）
@@ -1106,6 +1107,7 @@
       if (!res.ok || !d.pending) throw new Error('n/a');
       $('#restartPanel').hidden = false;
       renderRestart(d);
+      syncSettingsNav();
     } catch (_) { /* 不支持:面板保持隐藏 */ }
   }
 
@@ -1133,7 +1135,132 @@
       if (d.last && d.last.applied) t += '\n本次运行里上一次应用:' + levelText(d.last) + ' · ' + new Date(d.last.at * 1000).toLocaleTimeString();
       $('#levelInfo').textContent = t;
       $('#levelInfo').style.whiteSpace = 'pre-line';
+      syncSettingsNav();
     } catch (_) { /* 不支持:面板保持隐藏 */ }
+  }
+
+  // ---------- 游戏参数(分组渲染 / 逐行改动跟踪 / 吸底保存条) ----------
+  const PARAM_GROUP_ORDER = ['经验与成长', '掉落与金币', '怪物与刷新', '副本与死亡', 'bot', '服务器'];
+  let paramsSaved = {};   // env -> 已保存的值('' = 默认)
+
+  function paramInputs() { return Array.from(document.querySelectorAll('input.paramIn')); }
+
+  function rowIsDirty(inp) {
+    return inp.value.trim() !== (paramsSaved[inp.dataset.env] || '');
+  }
+
+  function hasParamEdits() {
+    return paramInputs().some(rowIsDirty);
+  }
+
+  function refreshParamRow(inp) {
+    const row = inp.closest('.prow');
+    if (row) row.classList.toggle('is-dirty', rowIsDirty(inp));
+    updateParamsBar();
+  }
+
+  function updateParamsBar() {
+    const dirty = paramInputs().filter(rowIsDirty);
+    $('#paramsDirty').textContent = dirty.length ? dirty.length + ' 项已修改未保存' : '';
+    // 左侧导航的组按钮上标一个小红点
+    const groupsWithEdits = new Set(dirty.map((i) => i.dataset.group));
+    for (const b of $('#settingsNav').querySelectorAll('.snav-item[data-sec^="params:"]')) {
+      b.classList.toggle('has-dirty', groupsWithEdits.has(b.dataset.sec.slice('params:'.length)));
+    }
+  }
+
+  // 保存成功后刷新所有行的「已保存」标记和脏状态
+  function refreshParamTags() {
+    for (const row of document.querySelectorAll('#paramsPanel .prow')) {
+      const inp = row.querySelector('input.paramIn');
+      if (!inp) continue;
+      const saved = paramsSaved[inp.dataset.env] || '';
+      row.classList.toggle('is-dirty', inp.value.trim() !== saved);
+      const tag = row.querySelector('.prow-tag');
+      if (tag) tag.hidden = saved === '';
+    }
+    updateParamsBar();
+  }
+
+  function renderParams(params, values) {
+    paramsSaved = {};
+    for (const [k, v] of Object.entries(values || {})) paramsSaved[k] = String(v ?? '');
+
+    const groups = new Map(); // 组名 -> [param](保持接口返回顺序)
+    for (const p of params) {
+      if (!groups.has(p.group)) groups.set(p.group, []);
+      groups.get(p.group).push(p);
+    }
+    const order = PARAM_GROUP_ORDER.filter((g) => groups.has(g))
+      .concat(Array.from(groups.keys()).filter((g) => !PARAM_GROUP_ORDER.includes(g)));
+
+    const panel = $('#paramsPanel');
+    panel.textContent = '';
+    const navGroup = $('#settingsNav .snav-group');
+    for (const b of navGroup.querySelectorAll('.snav-item')) b.remove();
+
+    for (const g of order) {
+      const secKey = 'params:' + g;
+
+      const sec = el('section', 'setsec');
+      sec.dataset.sec = secKey;
+      const head = el('div', 'setsec-head');
+      head.append(
+        el('h2', null, g),
+        el('p', 'note', groups.get(g).length + ' 项。留空 = 用默认值;有改动时行上会标出来,保存后重启游戏服务器生效。'),
+      );
+      sec.append(head);
+
+      const card = el('div', 'pcard');
+      for (const p of groups.get(g)) {
+        const saved = paramsSaved[p.env] || '';
+        const row = el('div', 'prow');
+
+        const info = el('div', 'prow-info');
+        const title = el('div', 'prow-title');
+        title.append(el('span', 'prow-label', p.label), el('code', 'prow-env', p.env));
+        title.append(el('span', 'prow-range', p.min + ' – ' + p.max));
+        const tag = el('span', 'prow-tag', '已保存');
+        tag.hidden = saved === '';
+        title.append(tag);
+        info.append(title, el('p', 'prow-hint', p.hint));
+
+        const ctl = el('div', 'prow-ctl');
+        const inp = el('input', 'input paramIn');
+        inp.type = 'number';
+        inp.step = p.int ? '1' : 'any';
+        inp.min = String(p.min);
+        inp.max = String(p.max);
+        inp.placeholder = '默认';
+        inp.dataset.env = p.env;
+        inp.dataset.group = g;
+        inp.value = saved;
+        inp.setAttribute('aria-label', p.label + '(' + p.env + ')');
+        inp.addEventListener('input', () => refreshParamRow(inp));
+
+        const reset = el('button', 'btn btn-ghost prow-reset', '↺');
+        reset.type = 'button';
+        reset.title = '恢复为已保存的值';
+        reset.setAttribute('aria-label', '恢复「' + p.label + '」为已保存的值');
+        reset.addEventListener('click', () => {
+          inp.value = paramsSaved[p.env] || '';
+          refreshParamRow(inp);
+          inp.focus();
+        });
+
+        ctl.append(inp, reset);
+        row.append(info, ctl);
+        card.append(row);
+      }
+      sec.append(card);
+      panel.append(sec);
+
+      const navBtn = el('button', 'snav-item', g);
+      navBtn.type = 'button';
+      navBtn.dataset.sec = secKey;
+      navGroup.append(navBtn);
+    }
+    updateParamsBar();
   }
 
   async function loadParams() {
@@ -1142,19 +1269,9 @@
       const d = await res.json();
       if (!res.ok || !d.params) throw new Error('n/a');
       $('#paramsPanel').hidden = false;
-      const box = $('#paramsList');
-      box.textContent = '';
-      for (const p of d.params) {
-        const row = el('div', 'cmdrow');
-        const inp = el('input', 'input paramIn');
-        inp.dataset.env = p.env;
-        inp.value = d.values[p.env] || '';
-        inp.placeholder = '默认';
-        inp.style.width = '90px';
-        row.append(el('span', 'cmddesc', p.label), inp, el('span', 'hint', p.hint + '(' + p.min + '–' + p.max + ')'));
-        row.firstChild.style.minWidth = '150px';
-        box.append(row);
-      }
+      // 有未保存的改动时不重画,免得把用户输入冲掉
+      if (!hasParamEdits()) renderParams(d.params, d.values);
+      syncSettingsNav();
     } catch (_) { /* 不支持:面板保持隐藏 */ }
   }
 
@@ -1172,25 +1289,132 @@
     });
     $('#paramsSave').addEventListener('click', async () => {
       const values = {};
-      document.querySelectorAll('input.paramIn').forEach((i) => { values[i.dataset.env] = i.value.trim(); });
+      for (const i of paramInputs()) values[i.dataset.env] = i.value.trim();
       const msg = $('#paramsMsg');
+      const btn = $('#paramsSave');
+      btn.disabled = true;
       try {
         const res = await fetch('/api/gameparams', { method: 'POST', body: JSON.stringify({ values }) });
         if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
-        msg.textContent = '已保存,重启游戏服务器后生效。';
-      } catch (err) { msg.textContent = '失败:' + (err.message || err); }
+        paramsSaved = values;
+        refreshParamTags();
+        msg.textContent = '已保存，重启游戏服务器后生效。';
+      } catch (err) {
+        msg.textContent = '保存失败：' + (err.message || err);
+      } finally {
+        btn.disabled = false;
+      }
     });
+  }
+
+  // ---------- 设置页：分组切换 / 子导航 / hash 深链 ----------
+
+  const VIEWS = new Set(['conversations', 'logs', 'bots', 'cmds', 'settings']);
+
+  function settingsSections() {
+    return Array.from(document.querySelectorAll('#view-settings .setsec'));
+  }
+
+  // 祖先里有没有还没加载出来的隐藏面板(如 #paramsPanel / #restartPanel)
+  function inHiddenAncestor(node) {
+    for (let n = node; n && n.id !== 'view-settings'; n = n.parentElement) {
+      if (n.hidden) return true;
+    }
+    return false;
+  }
+
+  function visibleSections() {
+    return settingsSections().filter((s) => !inHiddenAncestor(s));
+  }
+
+  // 切到某个分组小节。key 允许指向还没加载出来的小节(先记下,加载完再补切)。
+  function showSettingsSection(key) {
+    state.settingsSec = key || 'basic';
+    let sec = settingsSections().find((s) => s.dataset.sec === state.settingsSec);
+    if (!sec || inHiddenAncestor(sec)) {
+      const vis = visibleSections();
+      sec = vis[0] || null;
+      if (!sec) return;
+    }
+    for (const s of settingsSections()) s.classList.toggle('is-active', s === sec);
+    for (const b of $('#settingsNav').querySelectorAll('.snav-item')) {
+      b.classList.toggle('is-active', b.dataset.sec === sec.dataset.sec);
+    }
+    $('#paramsBar').hidden = !sec.dataset.sec.startsWith('params:');
+    $('#settingsContent').scrollTop = 0;
+    setViewHash();
+  }
+
+  // 子导航里跟着面板显隐的条目 + 保存条上的「去延后重启」
+  function syncSettingsNav() {
+    for (const item of $('#settingsNav').querySelectorAll('[data-panel]')) {
+      const panel = document.getElementById(item.dataset.panel);
+      item.hidden = !panel || panel.hidden;
+    }
+    $('#paramsToRestart').hidden = $('#restartPanel').hidden;
+    // 之前想要的小节现在加载出来了 → 补切过去
+    const want = settingsSections().find((s) => s.dataset.sec === state.settingsSec);
+    if (want && !inHiddenAncestor(want) && !want.classList.contains('is-active') && state.view === 'settings') {
+      showSettingsSection(state.settingsSec);
+    }
+  }
+
+  function bindSettingsNav() {
+    $('#settingsNav').addEventListener('click', (ev) => {
+      const b = ev.target.closest('.snav-item');
+      if (b) showSettingsSection(b.dataset.sec);
+    });
+    $('#paramsToRestart').addEventListener('click', () => showSettingsSection('restart'));
+  }
+
+  // ---------- hash 深链(#settings/params:组名) ----------
+
+  function setViewHash() {
+    let h = state.view;
+    if (state.view === 'settings' && state.settingsSec) {
+      const i = state.settingsSec.indexOf(':');
+      h += i > -1
+        ? '/' + state.settingsSec.slice(0, i) + ':' + encodeURIComponent(state.settingsSec.slice(i + 1))
+        : '/' + encodeURIComponent(state.settingsSec);
+    }
+    history.replaceState(null, '', '#' + h);
+  }
+
+  function applyHash() {
+    let raw;
+    try { raw = decodeURIComponent(location.hash.slice(1)); } catch (_) { return false; }
+    if (!raw) return false;
+    const slash = raw.indexOf('/');
+    const view = slash > -1 ? raw.slice(0, slash) : raw;
+    if (!VIEWS.has(view)) return false;
+    const sec = slash > -1 ? raw.slice(slash + 1) : '';
+    showView(view, sec || undefined);
+    return true;
+  }
+
+  // ---------- 关于弹窗 ----------
+
+  function bindAbout() {
+    const dlg = $('#aboutDialog');
+    const close = () => { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); };
+    $('#aboutBtn').addEventListener('click', () => {
+      if (typeof dlg.showModal === 'function') dlg.showModal();
+      else dlg.setAttribute('open', '');
+    });
+    $('#aboutClose').addEventListener('click', close);
+    // 点 backdrop 关闭(dialog 本体 padding 为 0,点到的就是 dialog 自己)
+    dlg.addEventListener('click', (ev) => { if (ev.target === dlg) close(); });
   }
 
   // ---------- 视图切换 ----------
 
-  function showView(name) {
+  function showView(name, sec) {
     state.view = name;
     for (const tab of $('#tabs').querySelectorAll('.tab')) {
       tab.classList.toggle('is-active', tab.dataset.view === name);
     }
-    for (const sec of document.querySelectorAll('.view')) {
-      sec.classList.toggle('is-active', sec.id === 'view-' + name);
+    for (const s of document.querySelectorAll('.view')) {
+      s.classList.toggle('is-active', s.id === 'view-' + name);
     }
     if (name === 'conversations') renderConversations();
     if (name === 'logs') renderLogs();
@@ -1198,7 +1422,13 @@
       pollBots();
     }
     if (name === 'bots') loadNames();
-    if (name === 'settings') { loadRestart(); loadLevels(); loadParams(); }
+    if (name === 'settings') {
+      loadRestart();
+      loadLevels();
+      loadParams();
+      showSettingsSection(sec || state.settingsSec || 'basic');
+    }
+    setViewHash();
   }
 
   // ---------- 轮询 ----------
@@ -1227,6 +1457,8 @@
     bindConvControls();
     bindLogControls();
     bindConfigForm();
+    bindSettingsNav();
+    bindAbout();
 
     $('#botsRefresh').addEventListener('click', () => { pollBots(); loadNames(); });
     bindNames();
@@ -1249,7 +1481,10 @@
       if (!document.hidden) tick();
     });
 
-    showView('conversations');
+    // 手动改 hash 也认(深链);hash 无效就纠正回当前视图
+    window.addEventListener('hashchange', () => { if (!applyHash()) setViewHash(); });
+
+    if (!applyHash()) showView('conversations');
     loadConfig();
     loadFullConfig();
     pollBots();
