@@ -66,3 +66,49 @@ func TestLookupItemFound(t *testing.T) {
 		t.Fatalf("unexpected item: %+v", it)
 	}
 }
+
+func TestOnlinePlayersExcludesBotsAndAHBotByAccount(t *testing.T) {
+	d, mock := newMock(t)
+
+	rows := sqlmock.NewRows([]string{"username", "name", "level", "class", "race", "map", "zone"}).
+		AddRow("PLAYER1", "Thrall", 80, 1, 2, 1, 12)
+	mock.ExpectQuery(`SELECT a\.username, c\.name, c\.level, c\.class, c\.race, c\.map, c\.zone.*WHERE c\.online = 1 AND a\.username NOT LIKE 'RNDBOT%' AND a\.username <> \?`).
+		WithArgs(AHBotAccount).
+		WillReturnRows(rows)
+
+	ps, err := d.OnlinePlayers(context.Background())
+	if err != nil {
+		t.Fatalf("OnlinePlayers: %v", err)
+	}
+	if len(ps) != 1 || ps[0].Name != "Thrall" {
+		t.Fatalf("unexpected players: %+v", ps)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestRealAvgLevelExcludesBotsAndAHBotByAccount(t *testing.T) {
+	d, mock := newMock(t)
+
+	// Online query returns zero real characters -> falls back to all characters.
+	rows := sqlmock.NewRows([]string{"avg", "n"}).AddRow(0.0, 0)
+	mock.ExpectQuery(`SELECT COALESCE\(AVG\(c\.level\), 0\), COUNT\(\*\).*a\.username NOT LIKE 'RNDBOT%'.*a\.username <> \? AND c\.online = 1`).
+		WithArgs(AHBotAccount).
+		WillReturnRows(rows)
+	rowsAll := sqlmock.NewRows([]string{"avg", "n"}).AddRow(42.5, 2)
+	mock.ExpectQuery(`SELECT COALESCE\(AVG\(c\.level\), 0\), COUNT\(\*\).*a\.username NOT LIKE 'RNDBOT%'.*a\.username <> \? *$`).
+		WithArgs(AHBotAccount).
+		WillReturnRows(rowsAll)
+
+	avg, n, err := d.RealAvgLevel(context.Background())
+	if err != nil {
+		t.Fatalf("RealAvgLevel: %v", err)
+	}
+	if avg != 42.5 || n != 2 {
+		t.Fatalf("RealAvgLevel = %v, %d; want 42.5, 2", avg, n)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}

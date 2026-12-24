@@ -82,16 +82,24 @@ type Player struct {
 	Zone    int    `json:"zone"`
 }
 
-// OnlinePlayers lists online characters whose account is not a playerbots
-// random-bot account (username RNDBOT*). Uses the standard AzerothCore
-// schemas acore_characters / acore_auth on the same MySQL server.
+// AHBotAccount is the dedicated account of the auction-house bot character
+// (created by docker/allinone-entrypoint.sh's ensure_ahbot). Its character is
+// not a human player and must be ignored by player/level statistics. Filtering
+// by account name (not character guid) keeps this independent of which guid
+// AUTO_INCREMENT assigns the Ahbot character.
+const AHBotAccount = "AHBOT"
+
+// OnlinePlayers lists online characters whose account is neither a playerbots
+// random-bot account (username RNDBOT*) nor the auction-house bot account.
+// Uses the standard AzerothCore schemas acore_characters / acore_auth on the
+// same MySQL server.
 func (d *DB) OnlinePlayers(ctx context.Context) ([]Player, error) {
 	rows, err := d.sql.QueryContext(ctx,
 		`SELECT a.username, c.name, c.level, c.class, c.race, c.map, c.zone
 		 FROM acore_characters.characters c
 		 JOIN acore_auth.account a ON a.id = c.account
-		 WHERE c.online = 1 AND a.username NOT LIKE 'RNDBOT%' AND a.username <> 'AHBOT'
-		 ORDER BY c.name LIMIT 200`)
+		 WHERE c.online = 1 AND a.username NOT LIKE 'RNDBOT%' AND a.username <> ?
+		 ORDER BY c.name LIMIT 200`, AHBotAccount)
 	if err != nil {
 		return nil, err
 	}
@@ -107,17 +115,17 @@ func (d *DB) OnlinePlayers(ctx context.Context) ([]Player, error) {
 	return out, rows.Err()
 }
 
-// RealAvgLevel is the average level of real (non-RNDBOT) characters: online
-// ones when anybody is online, otherwise all of them. n is how many characters
-// the average covers (0 = none yet).
+// RealAvgLevel is the average level of real (non-RNDBOT, non-AHBOT)
+// characters: online ones when anybody is online, otherwise all of them. n is
+// how many characters the average covers (0 = none yet).
 func (d *DB) RealAvgLevel(ctx context.Context) (avg float64, n int, err error) {
 	const q = `SELECT COALESCE(AVG(c.level), 0), COUNT(*)
 		 FROM acore_characters.characters c JOIN acore_auth.account a ON a.id = c.account
-		 WHERE a.username NOT LIKE 'RNDBOT%%' AND a.username <> 'AHBOT' %s`
-	if err = d.sql.QueryRowContext(ctx, fmt.Sprintf(q, "AND c.online = 1")).Scan(&avg, &n); err != nil || n > 0 {
+		 WHERE a.username NOT LIKE 'RNDBOT%%' AND a.username <> ? %s`
+	if err = d.sql.QueryRowContext(ctx, fmt.Sprintf(q, "AND c.online = 1"), AHBotAccount).Scan(&avg, &n); err != nil || n > 0 {
 		return avg, n, err
 	}
-	err = d.sql.QueryRowContext(ctx, fmt.Sprintf(q, "")).Scan(&avg, &n)
+	err = d.sql.QueryRowContext(ctx, fmt.Sprintf(q, ""), AHBotAccount).Scan(&avg, &n)
 	return avg, n, err
 }
 
