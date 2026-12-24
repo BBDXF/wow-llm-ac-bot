@@ -234,7 +234,12 @@ func main() {
 				api.Apply = func(renames map[uint32]string, delay time.Duration) error {
 					var sb strings.Builder
 					for guid, name := range renames { // names already validated by the web layer
-						fmt.Fprintf(&sb, "UPDATE acore_characters.characters SET name='%s' WHERE guid=%d;\n", name, guid)
+						// at_login & 65534 (~1): also clear AT_LOGIN_RENAME. Bots have
+						// no client rename dialog to clear it, so a bot that ever
+						// tripped the name check (which stamps the flag in
+						// Player::LoadFromDB) and is now renamed to a valid name
+						// would otherwise stay locked out forever.
+						fmt.Fprintf(&sb, "UPDATE acore_characters.characters SET name='%s', at_login = at_login & 65534 WHERE guid=%d;\n", name, guid)
 					}
 					if err := os.WriteFile(renameSQL, []byte(sb.String()), 0o644); err != nil {
 						return fmt.Errorf("writing %s: %w", renameSQL, err)

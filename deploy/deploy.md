@@ -68,10 +68,14 @@ docker compose up -d        # 使用仓库根目录的 docker-compose.yml
 - 首次启动经 worldserver 控制台建账号:`player1`–`player3`、`gm`(GM 3 级),密码 `wowllm`(`WOW_PLAYER_ACCOUNTS`/
   `WOW_ACCOUNT_PASSWORD`/`WOW_GM_ACCOUNT`/`WOW_GM_PASSWORD` 可改);随机 bot 数 `WOW_RANDOM_BOTS`,默认 60。
 - **改随机 bot 的名字:** 控制台「在线角色」页底部列出全部随机 bot,可以逐个改名,也可以一键「加职业前缀」
-  (战士·名字,分隔符可选)或「换成随机中文网名(带前缀)」(名字池在 `internal/botnames/names_cn.txt`),再点「应用」。
-  只改数据库里的角色名,不改游戏服务端:网关把 `UPDATE` 语句写到 `/config/rename-bots.sql`,让服务器关闭,
-  启动脚本在只有 MySQL 运行时执行语句,再重新启动(约几分钟,玩家掉线)。名字 2-12 个字、不能重名。
-  需要 `database.dsn`(一键镜像默认有)。**没有在游戏里实测过**:带符号的名字、中文名在客户端的显示都未验证。
+  (如 `战士－名字`,分隔符可选全角 `－` `＿` `．` 或 `丶`)或「换成随机中文网名(带前缀)」(名字池在
+  `internal/botnames/names_cn.txt`),再点「应用」。
+  只改数据库里的角色名,不改游戏服务端:网关把 `UPDATE` 语句(顺带清掉这些 bot 的 `AT_LOGIN_RENAME` 位)写到
+  `/config/rename-bots.sql`,让服务器关闭,启动脚本在只有 MySQL 运行时执行语句,再重新启动(约几分钟,玩家掉线)。
+  名字 2-12 个字、不能重名,**只能是汉字或英文字母**(一个名字里不能混用),不能有数字和 ASCII 标点(`-` `_` `.` `·` 等):
+  游戏登录时的名字检查(`CheckPlayerName`)会拒绝这种名字,并把角色打上 `AT_LOGIN_RENAME`;bot 没有客户端改名界面,
+  一旦被打上就再也上不了线(所以分隔符只提供全角符号和 `丶`)。
+  需要 `database.dsn`(一键镜像默认有)。带分隔符的名字在客户端的显示未实测。
 - **bot 等级分布(一键镜像,默认开):** 每次游戏服务器启动后(MySQL 起来就做,一次,不定时),启动脚本调用 `gateway levels`:
   读真人角色的平均等级(有人在线按在线的算,否则按所有真人角色算,还没有角色时按 1 级),随机 bot 里 60% 落在
   「平均 ±10 级」,10% 低于这个区间,其余 30% 高于它。做法是改写 `playerbots.conf` 的 `LevelBrackets` 段并发 `reload config`

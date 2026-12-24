@@ -223,12 +223,13 @@ ensure_account() {  # name password [gmlevel]
 
 # The auction-house bot needs its own account and one character that is NOT a
 # playerbots bot (a bot character crashes the module). Created once, straight
-# in the database; fixed high guid so it never collides with generated ones.
+# in the database; the guid comes from AUTO_INCREMENT (do not pin a high guid:
+# that bumps the table's AUTO_INCREMENT and pushes every later character, e.g.
+# a player's, up past it).
 ensure_ahbot() {
   [ -f etc/modules/mod_ahbot.conf ] || return 0
   [ "${WOW_AHBOT_SELLER:-1}" = 0 ] && [ "${WOW_AHBOT_BUYER:-1}" = 0 ] && return 0
-  local pass acc guid want="${WOW_AHBOT_GUID:-2000000}"
-  is_num "$want" || want=2000000
+  local pass acc guid
   pass="$(head -c 64 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 16)"
   [ "${#pass}" -ge 8 ] || pass="Ahb0tPass2026x"
   ensure_account ahbot "$pass"
@@ -241,7 +242,7 @@ ensure_ahbot() {
   for _ in $(seq 1 30); do
     guid="$(mysql_q "SELECT guid FROM acore_characters.characters WHERE account=$acc LIMIT 1")"
     [ -n "$guid" ] && break
-    mysql_q "INSERT IGNORE INTO acore_characters.characters (guid,account,name,race,class,gender,level,taximask,innTriggerId) VALUES ($want,$acc,'Ahbot',1,1,0,1,'',0)" >/dev/null
+    mysql_q "INSERT IGNORE INTO acore_characters.characters (account,name,race,class,gender,level,taximask,innTriggerId) VALUES ($acc,'Ahbot',1,1,0,1,'',0)" >/dev/null
     sleep 2
   done
   [ -n "$guid" ] || { echo "[init] could not create the auction house character" >&2; return 0; }

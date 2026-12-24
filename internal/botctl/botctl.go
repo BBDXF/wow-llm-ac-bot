@@ -8,7 +8,8 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"regexp"
+
+	"github.com/BBDXF/wow-llm-ac-bot/internal/botnames"
 )
 
 // Runner executes one playerbots command ("follow", "nc +grind", ...) on a bot.
@@ -16,11 +17,10 @@ type Runner interface {
 	Exec(ctx context.Context, botName, command string) error
 }
 
-// Character names: letters, digits, Chinese and the separators the rename page allows.
-var nameRe = regexp.MustCompile(`^[\p{Han}A-Za-z0-9·•_\-.丶]{2,24}$`)
-
 func line(botName, command string) (string, error) {
-	if !nameRe.MatchString(botName) {
+	// Same rules as the rename page (letters or Chinese + allowed separators);
+	// rejects spaces, digits and punctuation so nothing else can be injected.
+	if !botnames.Valid(botName) {
 		return "", fmt.Errorf("refusing bot name %q", botName)
 	}
 	return fmt.Sprintf("playerbots exec %s %s", botName, command), nil

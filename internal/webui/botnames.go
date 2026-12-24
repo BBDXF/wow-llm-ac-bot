@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
 	"time"
-	"unicode/utf8"
 
 	"github.com/BBDXF/wow-llm-ac-bot/internal/botnames"
 )
@@ -21,10 +19,11 @@ type BotNamesAPI struct {
 	Apply func(renames map[uint32]string, delay time.Duration) error
 }
 
-// Names a rename may use: letters, digits, Chinese characters and a few
-// separator symbols. Anything else (quotes, spaces...) is refused, which also
-// keeps the generated SQL safe.
-var nameRe = regexp.MustCompile(`^[\p{Han}A-Za-z0-9·•_\-.丶]+$`)
+// A rename must pass AzerothCore's login-time name check (botnames.Valid):
+// letters or Chinese with the allowed fullwidth separators, no digits and no
+// ASCII punctuation. Names that fail it would leave the bot unable to log in
+// (and stamp it with AT_LOGIN_RENAME). Validating here also keeps the
+// generated SQL safe (no quotes, spaces...).
 
 // SetBotNames enables GET /api/botnames (bots + optional Chinese name pool)
 // and POST /api/botnames/apply.
@@ -72,8 +71,8 @@ func (s *Server) SetBotNames(a BotNamesAPI) {
 		seen := map[string]bool{}
 		out := map[uint32]string{}
 		for _, rn := range req.Renames {
-			if n := utf8.RuneCountInString(rn.Name); n < 2 || n > 12 || !nameRe.MatchString(rn.Name) {
-				http.Error(w, fmt.Sprintf("名字「%s」不合法:2-12 个字,只能是汉字、字母、数字和 · _ - . 等分隔符", rn.Name), http.StatusBadRequest)
+			if !botnames.Valid(rn.Name) {
+				http.Error(w, fmt.Sprintf("名字「%s」不合法:2-12 个字,只能是汉字或英文字母(不能数字、空格和 - _ . · 等 ASCII 标点;分隔符只能用全角 － ＿ ． 或 丶)", rn.Name), http.StatusBadRequest)
 				return
 			}
 			if seen[rn.Name] {

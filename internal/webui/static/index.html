@@ -130,9 +130,10 @@
         <div class="empty" id="botsEmpty" hidden></div>
         <h2 class="online-h">随机 Bot 命名 <span class="online-n" id="namesN"></span></h2>
         <div class="olist">
-          <p class="hint">只改数据库里的角色名,不改游戏服务端代码。直接在下面改名字,或用按钮批量处理,再点「应用」:服务器会重启(约几分钟,玩家掉线),重启前改名。名字 2-12 个字,不能和其他角色重名。<b>在游戏里没实测过</b>,尤其是名字带分隔符符号时客户端是否正常显示。</p>
+          <p class="hint">只改数据库里的角色名,不改游戏服务端代码。直接在下面改名字,或用按钮批量处理,再点「应用」:服务器会重启(约几分钟,玩家掉线),重启前改名。名字 2-12 个字,不能和其他角色重名。</p>
+          <p class="hint">允许的字符:<b>汉字</b>或<b>英文字母</b>(一个名字里不能混用汉字和字母),不能用数字、空格和 <code>-</code> <code>_</code> <code>.</code> <code>·</code> 等 ASCII 标点 —— 游戏登录时的名字检查(CheckPlayerName)会拒绝,那个 bot 将无法上线。分隔符只能从下面选:<code>－</code> <code>＿</code> <code>．</code> 是全角符号,<code>丶</code> 是汉字,游戏都允许。带分隔符的名字在客户端的显示未实测。</p>
           <p class="hint">分隔符
-            <select id="namesSep" class="input"><option>·</option><option>_</option><option>-</option><option>丶</option><option value="">(无)</option></select>
+            <select id="namesSep" class="input"><option>－</option><option>＿</option><option>．</option><option>丶</option><option value="">(无)</option></select>
             <button class="btn" id="namesPrefix" type="button">加职业前缀</button>
             <button class="btn" id="namesRandom" type="button">换成随机中文网名(带前缀)</button>
             <button class="btn btn-ghost" id="namesReset" type="button">还原</button>
