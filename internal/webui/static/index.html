@@ -268,6 +268,26 @@
         </div>
       </form>
 
+      <div class="fullcfg" id="levelPanel" hidden>
+        <div class="fullcfg-head">
+          <h2>bot 等级分布</h2>
+          <p class="note">每次启动游戏服务器后会自动按真人平均等级分配一次:60% 的随机 bot 在平均等级上下 10 级,10% 更低,30% 更高。不会定时重算(重新定级会打断 bot 当前的进度)。想现在重算,点下面的按钮;bot 会在几分钟内陆续调整(playerbots 自己渐进处理)。</p>
+        </div>
+        <div class="olist">
+          <div class="cmdrow"><span id="levelInfo" class="cmddesc">读取中…</span></div>
+          <div class="cmdrow"><button class="btn" id="levelApply" type="button">按当前真人等级重新分配 bot 等级</button><span id="levelMsg" class="hint"></span></div>
+        </div>
+      </div>
+
+      <div class="fullcfg" id="paramsPanel" hidden>
+        <div class="fullcfg-head">
+          <h2>游戏参数</h2>
+          <p class="note">留空 = 用默认值。保存后写入 /config/gameparams.env,<b>重启游戏服务器后生效</b>(见下方「延后重启」)。这里的值优先于 docker 环境变量。</p>
+        </div>
+        <div class="olist" id="paramsList"></div>
+        <div class="olist"><div class="cmdrow"><button class="btn" id="paramsSave" type="button">保存</button><span id="paramsMsg" class="hint"></span></div></div>
+      </div>
+
       <div class="fullcfg" id="restartPanel" hidden>
         <div class="fullcfg-head">
           <h2>延后重启</h2>

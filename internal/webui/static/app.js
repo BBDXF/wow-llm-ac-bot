@@ -1118,6 +1118,70 @@
     });
   }
 
+  // ---------- bot 等级分布 / 游戏参数(仅一键镜像) ----------
+  function levelText(r) {
+    return '真人平均 ' + r.avg + ' 级(' + r.players + ' 个角色)→ ' +
+      r.plan.map((x) => 'Lv.' + x.lower + '-' + x.upper + ' ' + x.pct + '%').join(' / ');
+  }
+
+  async function loadLevels() {
+    try {
+      const res = await fetch('/api/levels');
+      const d = await res.json(); // 非一键镜像没有这个接口,返回的是页面,解析失败
+      $('#levelPanel').hidden = false;
+      let t = d.error ? '读取真人等级失败:' + d.error : '现在会分配为:' + levelText(d.preview);
+      if (d.last && d.last.applied) t += '\n本次运行里上一次应用:' + levelText(d.last) + ' · ' + new Date(d.last.at * 1000).toLocaleTimeString();
+      $('#levelInfo').textContent = t;
+      $('#levelInfo').style.whiteSpace = 'pre-line';
+    } catch (_) { /* 不支持:面板保持隐藏 */ }
+  }
+
+  async function loadParams() {
+    try {
+      const res = await fetch('/api/gameparams');
+      const d = await res.json();
+      if (!res.ok || !d.params) throw new Error('n/a');
+      $('#paramsPanel').hidden = false;
+      const box = $('#paramsList');
+      box.textContent = '';
+      for (const p of d.params) {
+        const row = el('div', 'cmdrow');
+        const inp = el('input', 'input paramIn');
+        inp.dataset.env = p.env;
+        inp.value = d.values[p.env] || '';
+        inp.placeholder = '默认';
+        inp.style.width = '90px';
+        row.append(el('span', 'cmddesc', p.label), inp, el('span', 'hint', p.hint + '(' + p.min + '–' + p.max + ')'));
+        row.firstChild.style.minWidth = '150px';
+        box.append(row);
+      }
+    } catch (_) { /* 不支持:面板保持隐藏 */ }
+  }
+
+  function bindLevelsParams() {
+    $('#levelApply').addEventListener('click', async () => {
+      if (!confirm('现在按真人平均等级重新分配 bot 等级?部分 bot 的等级会被重置。')) return;
+      const msg = $('#levelMsg');
+      msg.textContent = '提交中…';
+      try {
+        const res = await fetch('/api/levels/apply', { method: 'POST' });
+        if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
+        msg.textContent = '已提交,bot 会在几分钟内陆续调整。';
+        loadLevels();
+      } catch (err) { msg.textContent = '失败:' + (err.message || err); }
+    });
+    $('#paramsSave').addEventListener('click', async () => {
+      const values = {};
+      document.querySelectorAll('input.paramIn').forEach((i) => { values[i.dataset.env] = i.value.trim(); });
+      const msg = $('#paramsMsg');
+      try {
+        const res = await fetch('/api/gameparams', { method: 'POST', body: JSON.stringify({ values }) });
+        if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
+        msg.textContent = '已保存,重启游戏服务器后生效。';
+      } catch (err) { msg.textContent = '失败:' + (err.message || err); }
+    });
+  }
+
   // ---------- 视图切换 ----------
 
   function showView(name) {
@@ -1134,7 +1198,7 @@
       pollBots();
     }
     if (name === 'bots') loadNames();
-    if (name === 'settings') loadRestart();
+    if (name === 'settings') { loadRestart(); loadLevels(); loadParams(); }
   }
 
   // ---------- 轮询 ----------
@@ -1167,7 +1231,10 @@
     $('#botsRefresh').addEventListener('click', () => { pollBots(); loadNames(); });
     bindNames();
     bindRestart();
+    bindLevelsParams();
     loadRestart();
+    loadLevels();
+    loadParams();
     document.querySelector('#view-cmds').addEventListener('click', (ev) => {
       const c = ev.target.closest('code.cmd');
       if (!c || !navigator.clipboard) return;

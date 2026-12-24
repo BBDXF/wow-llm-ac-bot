@@ -40,7 +40,6 @@ import (
 	"github.com/BBDXF/wow-llm-ac-bot/internal/bridge"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/config"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
-	"github.com/BBDXF/wow-llm-ac-bot/internal/levelmgr"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/restarter"
@@ -51,6 +50,9 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "levels" {
+		os.Exit(runLevels())
+	}
 	configPath := flag.String("config", "", "path to config.yaml (optional; built-in defaults are used if omitted)")
 	flag.Parse()
 
@@ -154,14 +156,6 @@ func main() {
 		defer db.Close()
 		worldDB = db
 		mcpserver.RegisterGlobalTools(mcpSrv, db)
-		// One-click image: keep the random bots' levels centred on the real players.
-		if confPath, console := os.Getenv("WOW_PLAYERBOTS_CONF"), os.Getenv("WOW_AC_CONSOLE"); confPath != "" && console != "" && os.Getenv("WOW_BOT_LEVELS") != "off" {
-			go levelmgr.Run(context.Background(), levelSource{db}, levelmgr.Files{
-				Read:   func() (string, error) { b, err := os.ReadFile(confPath); return string(b), err },
-				Write:  func(s string) error { return os.WriteFile(confPath, []byte(s), 0o644) },
-				Reload: func(ctx context.Context) error { return botctl.Console{Path: console}.Run(ctx, "reload config") },
-			}, 5*time.Minute)
-		}
 	} else {
 		log.Println("gateway: no database.dsn configured, lookup_quest/lookup_item tools are disabled")
 	}
@@ -218,6 +212,12 @@ func main() {
 		if console, marker := os.Getenv("WOW_AC_CONSOLE"), os.Getenv("WOW_RESTART_MARKER"); console != "" && marker != "" {
 			rst = restarter.New(console, marker, renameSQL)
 			webuiSrv.SetRestart(webui.RestartAPI{Gateway: rst.Gateway, Server: rst.Server, Cancel: rst.Cancel, Pending: rst.Pending})
+		}
+		if lm := newLevelMgr(worldDB); lm != nil {
+			webuiSrv.SetLevels(webui.LevelsAPI{Preview: lm.Preview, Apply: lm.Apply, Last: lm.Last})
+		}
+		if path := os.Getenv("WOW_GAMEPARAMS"); path != "" {
+			webuiSrv.SetGameParams(path)
 		}
 		if worldDB != nil {
 			api := webui.BotNamesAPI{
@@ -312,11 +312,4 @@ func waitForShutdown(servers ...*http.Server) {
 	for _, srv := range servers {
 		_ = srv.Shutdown(ctx)
 	}
-}
-
-// levelSource adapts worlddb to levelmgr.Source.
-type levelSource struct{ db *worlddb.DB }
-
-func (l levelSource) AvgLevel(ctx context.Context) (float64, int, error) {
-	return l.db.RealAvgLevel(ctx)
 }

@@ -33,6 +33,10 @@ export WOW_AC_CONSOLE=/tmp/ac-console
 # (60% within +-10 levels of their average, 10% below, 30% above) by rewriting
 # this file and sending "reload config". WOW_BOT_LEVELS=off disables it.
 export WOW_PLAYERBOTS_CONF=/opt/acore/etc/modules/playerbots.conf
+# Gameplay settings saved from the dashboard (validated KEY=VALUE lines); they
+# override the environment variables below. Applied at every server start.
+export WOW_GAMEPARAMS=/config/gameparams.env
+if [ -f "$WOW_GAMEPARAMS" ]; then set -a; . "$WOW_GAMEPARAMS"; set +a; fi
 
 # Random bots populate the world (stock config: 500; 60 keeps a small LAN server
 # light). Rewritten on every start.
@@ -113,13 +117,27 @@ CONSOLE=/tmp/ac-console
 rm -f "$CONSOLE"; mkfifo "$CONSOLE"
 exec 3<>"$CONSOLE"
 
-start_ac() { ./docker-entrypoint.sh < "$CONSOLE" & ac=$!; }
-start_ac
-
 mysql_q() {
   ./libs/ld-linux-x86-64.so.2 --library-path ./libs ./mysql/bin/mysql --no-defaults \
     --socket=/tmp/mysql_acore.sock -u root -N -B -e "$1" 2>/dev/null
 }
+
+# After every worldserver start, once MySQL answers, centre the random bots'
+# levels on the real players (the gateway rewrites the brackets and sends
+# "reload config"). Not periodic: the dashboard has a button for doing it again.
+apply_levels() {
+  [ "${WOW_BOT_LEVELS:-on}" = "off" ] && return 0
+  (
+    for _ in $(seq 1 600); do
+      sleep 1
+      [ -S /tmp/mysql_acore.sock ] && [ -n "$(mysql_q 'SELECT 1')" ] && break
+    done
+    ./gateway levels
+  ) &
+}
+
+start_ac() { ./docker-entrypoint.sh < "$CONSOLE" & ac=$!; apply_levels; }
+start_ac
 
 # Create missing accounts through AzerothCore's own console commands (no
 # hand-rolled password hashing). Runs in the background once MySQL is up.

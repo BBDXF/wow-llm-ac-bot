@@ -1,6 +1,7 @@
 package levelmgr
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -74,5 +75,33 @@ func TestApply(t *testing.T) {
 	}
 	if _, err := Apply(sample, Plan(30)); err == nil {
 		t.Fatal("expected an error when Range3 lines are missing")
+	}
+}
+
+type fakeSrc struct {
+	avg float64
+	n   int
+}
+
+func (f fakeSrc) AvgLevel(context.Context) (float64, int, error) { return f.avg, f.n, nil }
+
+func TestManagerApply(t *testing.T) {
+	conf := sample + "Playerbots.LevelBrackets.Alliance.Range3.Lower = 20\nPlayerbots.LevelBrackets.Alliance.Range3.Upper = 29\nPlayerbots.LevelBrackets.Alliance.Range3.Pct = 11\nPlayerbots.LevelBrackets.Horde.Range3.Lower = 20\nPlayerbots.LevelBrackets.Horde.Range3.Upper = 29\nPlayerbots.LevelBrackets.Horde.Range3.Pct = 11\n"
+	reloaded := false
+	m := &Manager{Src: fakeSrc{30.4, 3}, Files: Files{
+		Read:   func() (string, error) { return conf, nil },
+		Write:  func(s string) error { conf = s; return nil },
+		Reload: func(context.Context) error { reloaded = true; return nil },
+	}}
+	pv, err := m.Preview(context.Background())
+	if err != nil || pv.Avg != 30 || pv.Applied || reloaded {
+		t.Fatalf("preview %+v %v reloaded=%v", pv, err, reloaded)
+	}
+	r, err := m.Apply(context.Background())
+	if err != nil || !r.Applied || !reloaded || m.Last().Avg != 30 {
+		t.Fatalf("apply %+v %v", r, err)
+	}
+	if !strings.Contains(conf, "Alliance.Range2.Lower = 20") || !strings.Contains(conf, "Range3.Pct = 30") {
+		t.Fatalf("conf not rewritten:\n%s", conf)
 	}
 }

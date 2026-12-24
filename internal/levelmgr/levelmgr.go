@@ -11,11 +11,16 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"sync"
 	"time"
 )
 
 // Range is one level bracket and the share of bots (percent) that belongs in it.
-type Range struct{ Lower, Upper, Pct int }
+type Range struct {
+	Lower int `json:"lower"`
+	Upper int `json:"upper"`
+	Pct   int `json:"pct"`
+}
 
 const (
 	maxLevel = 80
@@ -107,60 +112,91 @@ type Files struct {
 	Reload func(ctx context.Context) error
 }
 
-// Threshold is how far (in levels) the average must move before the brackets
-// are rewritten again, so bots are not re-levelled every time a player levels up.
-const Threshold = 3
+// Result describes one computed (and possibly applied) distribution.
+type Result struct {
+	Avg     int     `json:"avg"`     // real players' average level (1 when none yet)
+	Players int     `json:"players"` // characters the average covers
+	Plan    []Range `json:"plan"`
+	Applied bool    `json:"applied"`
+	At      int64   `json:"at,omitempty"` // unix seconds of the last apply
+}
 
-// Run checks every interval until ctx ends and applies a new plan when the
-// average moved by at least Threshold levels (the first successful check
-// always applies).
-func Run(ctx context.Context, src Source, f Files, every time.Duration) {
-	applied := -1000
-	check := func() time.Duration {
-		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		avg, n, err := src.AvgLevel(cctx)
-		if err != nil {
-			log.Printf("levelmgr: reading player levels: %v (will retry)", err)
-			return 30 * time.Second // database not up yet right after a start
-		}
-		lvl := 1
-		if n > 0 {
-			lvl = int(avg + 0.5)
-		}
-		if d := lvl - applied; d < Threshold && d > -Threshold {
-			return every
-		}
-		conf, err := f.Read()
-		if err != nil {
-			log.Printf("levelmgr: reading config: %v", err)
-			return every
-		}
-		plan := Plan(lvl)
-		out, err := Apply(conf, plan)
-		if err != nil {
-			log.Printf("levelmgr: %v", err)
-			applied = lvl // do not retry every tick; the file will not change
-			return every
-		}
-		if err := f.Write(out); err != nil {
-			log.Printf("levelmgr: writing config: %v", err)
-			return every
-		}
-		if err := f.Reload(cctx); err != nil {
-			log.Printf("levelmgr: reload config: %v", err)
-		}
-		applied = lvl
-		log.Printf("levelmgr: real players' average level %d (%d characters) -> bot level brackets %v", lvl, n, plan)
-		return every
+// Manager computes the plan and writes it on demand (server start, dashboard
+// button). It never runs on a timer: re-levelling bots is disruptive.
+type Manager struct {
+	Src   Source
+	Files Files
+
+	mu   sync.Mutex
+	last Result
+}
+
+// Preview computes the plan for the current players without changing anything.
+func (m *Manager) Preview(ctx context.Context) (Result, error) {
+	avg, n, err := m.Src.AvgLevel(ctx)
+	if err != nil {
+		return Result{}, err
 	}
-	next := check()
-	for {
+	lvl := 1
+	if n > 0 {
+		lvl = int(avg + 0.5)
+	}
+	return Result{Avg: lvl, Players: n, Plan: Plan(lvl)}, nil
+}
+
+// Last returns the most recent successful Apply of this process (zero value if none).
+func (m *Manager) Last() Result {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.last
+}
+
+// Apply computes the plan, rewrites playerbots.conf and asks worldserver to
+// reload its config.
+func (m *Manager) Apply(ctx context.Context) (Result, error) {
+	r, err := m.Preview(ctx)
+	if err != nil {
+		return Result{}, fmt.Errorf("reading player levels: %w", err)
+	}
+	conf, err := m.Files.Read()
+	if err != nil {
+		return Result{}, fmt.Errorf("reading config: %w", err)
+	}
+	out, err := Apply(conf, r.Plan)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := m.Files.Write(out); err != nil {
+		return Result{}, fmt.Errorf("writing config: %w", err)
+	}
+	if err := m.Files.Reload(ctx); err != nil {
+		return Result{}, fmt.Errorf("reload config: %w", err)
+	}
+	r.Applied, r.At = true, time.Now().Unix()
+	m.mu.Lock()
+	m.last = r
+	m.mu.Unlock()
+	log.Printf("levelmgr: real players' average level %d (%d characters) -> bot level brackets %v", r.Avg, r.Players, r.Plan)
+	return r, nil
+}
+
+// ApplyWhenReady retries Apply (the database may still be starting right after
+// a server start) every interval, up to tries times.
+func (m *Manager) ApplyWhenReady(ctx context.Context, every time.Duration, tries int) error {
+	var err error
+	for i := 0; i < tries; i++ {
+		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		_, err = m.Apply(cctx)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		log.Printf("levelmgr: %v (retrying)", err)
 		select {
 		case <-ctx.Done():
-			return
-		case <-time.After(next):
-			next = check()
+			return ctx.Err()
+		case <-time.After(every):
 		}
 	}
+	return err
 }

@@ -25,10 +25,11 @@ services:
       # WOW_NATIVE_CHAT: 1   (default 1: playerbots keeps its own chatter; LLM bots are muted individually by the Lua script via the llm-nochat strategy. 0 = turn the chatter off globally)
       # WOW_AUTO_TRADE: 1    (item mentioned in chat -> bot opens a trade window; playerbots default)
       # WOW_RANDOM_BOTS: 60   (stock default is 500)
-      # WOW_BOT_LEVELS: off   (default: bot levels follow the real players' average: 60% within +-10, 10% below, 30% above)
+      # WOW_BOT_LEVELS: off   (default: after each server start the bots' levels are centred on the real players' average: 60% within +-10, 10% below, 30% above; the dashboard has a button to redo it)
       # Optional knobs (unset = stock value; plain numbers): WOW_RATE_XP, WOW_RATE_MONEY, WOW_RATE_REP, WOW_RATE_HONOR,
       #   WOW_MAP_THREADS, WOW_WARDEN (0 = off), WOW_BOT_XP_RATE, WOW_BOT_INVITE_PLAYER (1 = bots invite you to groups/guilds),
       #   WOW_BOT_GUILDS, WOW_BOT_AUTO_BG (1 = bots queue for battlegrounds), WOW_BOT_ACTIVE_ALONE
+      #   (all of these can also be set on the dashboard's Settings page; those values win)
     volumes:
       - config:/config
       - database:/opt/acore/database

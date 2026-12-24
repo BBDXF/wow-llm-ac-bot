@@ -72,15 +72,16 @@ docker compose up -d        # 使用仓库根目录的 docker-compose.yml
   只改数据库里的角色名,不改游戏服务端:网关把 `UPDATE` 语句写到 `/config/rename-bots.sql`,让服务器关闭,
   启动脚本在只有 MySQL 运行时执行语句,再重新启动(约几分钟,玩家掉线)。名字 2-12 个字、不能重名。
   需要 `database.dsn`(一键镜像默认有)。**没有在游戏里实测过**:带符号的名字、中文名在客户端的显示都未验证。
-- **bot 等级分布(一键镜像,默认开):** 网关每 5 分钟读一次真人角色的平均等级(有人在线按在线的算,否则按所有真人角色算,
-  还没有角色时按 1 级),随机 bot 里 60% 落在「平均 ±10 级」,10% 低于这个区间,其余 30% 高于它。做法是改写
-  `playerbots.conf` 的 `LevelBrackets` 段并发 `reload config`(playerbots 会重读分级配置),**不改服务端代码**;平均值变化不到 3 级不会重写,
-  避免 bot 反复被重置等级。bot 的重新定级是渐进的(playerbots 自己每几分钟检查一次、每次处理几个)。`WOW_BOT_LEVELS=off` 关闭。
-  日志里 `levelmgr:` 开头的行能看到当前平均值和分级。没有在游戏里实测过。
+- **bot 等级分布(一键镜像,默认开):** 每次游戏服务器启动后(MySQL 起来就做,一次,不定时),启动脚本调用 `gateway levels`:
+  读真人角色的平均等级(有人在线按在线的算,否则按所有真人角色算,还没有角色时按 1 级),随机 bot 里 60% 落在
+  「平均 ±10 级」,10% 低于这个区间,其余 30% 高于它。做法是改写 `playerbots.conf` 的 `LevelBrackets` 段并发 `reload config`
+  (playerbots 会重读分级配置),**不改服务端代码**。控制台「设置」页的「bot 等级分布」显示"现在会分配成什么样",
+  并有按钮可以随时重新分配;bot 的重新定级由 playerbots 自己渐进完成(每几分钟检查、每次处理几个)。`WOW_BOT_LEVELS=off` 关闭启动时的自动分配。
+  日志里 `levelmgr:` 开头的行能看到平均值和分级。没有在游戏里实测过。
 - **可选游戏参数(一键镜像,环境变量,设了才改,值必须是数字):** `WOW_RATE_XP`(击杀/任务/探索经验)、`WOW_RATE_MONEY`、
   `WOW_RATE_REP`、`WOW_RATE_HONOR`、`WOW_MAP_THREADS`(playerbots 官方建议 4–6)、`WOW_WARDEN`(0 关闭反作弊)、
   `WOW_BOT_XP_RATE`(再乘一次 bot 的经验)、`WOW_BOT_INVITE_PLAYER`(1 = bot 会邀请你组队/进公会)、`WOW_BOT_GUILDS`(bot 公会数)、
-  `WOW_BOT_AUTO_BG`(1 = bot 自动排战场)、`WOW_BOT_ACTIVE_ALONE`(没真人在附近时保持活跃的 bot 比例)。每次启动重写。
+  `WOW_BOT_AUTO_BG`(1 = bot 自动排战场)、`WOW_BOT_ACTIVE_ALONE`(没真人在附近时保持活跃的 bot 比例)。每次启动重写。**这些都可以在控制台「设置」页的「游戏参数」里改**(写到 `/config/gameparams.env`,优先于环境变量,重启游戏服务器后生效,可配合「延后重启」);值会按范围校验。
 - **按对话切换 bot 行为(`bot.allow_behavior`,默认开):** 玩家悄悄话或在队伍里说"跟着我 / 在这等着 / 自己去练级"时,模型可以调用
   `bot_act`(follow / stay / roam)并同时回一句话。命令是固定的(`nc +follow,-new rpg,-grind`、`stay`、`nc +new rpg,+grind,-follow`),
   模型不能写命令;同一个 bot 5 秒内只改一次;一键镜像通过 worldserver 控制台执行 `playerbots exec <bot名> <命令>`,
