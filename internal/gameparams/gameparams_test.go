@@ -3,6 +3,7 @@ package gameparams
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -38,5 +39,33 @@ func TestSaveLoad(t *testing.T) {
 	os.WriteFile(p, []byte("WOW_RATE_XP=2\nEVIL=$(id)\nWOW_RANDOM_BOTS=abc\n"), 0o644)
 	if got := Load(p); len(got) != 1 || got["WOW_RATE_XP"] != "2" {
 		t.Fatalf("junk not filtered: %v", got)
+	}
+}
+
+// Every dashboard setting needs a "knob" line in the entrypoint (and vice
+// versa), or saving it would silently do nothing.
+func TestEntrypointKnobsMatch(t *testing.T) {
+	data, err := os.ReadFile("../../docker/allinone-entrypoint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inScript := map[string]bool{}
+	for _, l := range strings.Split(string(data), "\n") {
+		f := strings.Fields(l)
+		if len(f) >= 4 && f[0] == "knob" {
+			inScript[f[1]] = true
+		}
+	}
+	inGo := map[string]bool{}
+	for _, p := range Params {
+		inGo[p.Env] = true
+		if p.Env != "WOW_RANDOM_BOTS" && !inScript[p.Env] {
+			t.Errorf("%s has no knob line in the entrypoint", p.Env)
+		}
+	}
+	for k := range inScript {
+		if !inGo[k] {
+			t.Errorf("entrypoint knob %s is not in gameparams.Params", k)
+		}
 	}
 }

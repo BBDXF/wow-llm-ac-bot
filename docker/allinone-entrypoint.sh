@@ -79,9 +79,37 @@ knob() {
   echo "[allinone] $var=$v applied to $*"
 }
 knob WOW_RATE_XP world Rate.XP.Kill Rate.XP.Quest Rate.XP.Quest.DF Rate.XP.Explore
-knob WOW_RATE_MONEY world Rate.Drop.Money
 knob WOW_RATE_REP world Rate.Reputation.Gain
 knob WOW_RATE_HONOR world Rate.Honor
+knob WOW_RATE_TALENT world Rate.Talent
+knob WOW_REST_INGAME world Rate.Rest.InGame
+knob WOW_REST_OFFLINE world Rate.Rest.Offline.InTavernOrCity Rate.Rest.Offline.InWilderness
+knob WOW_START_LEVEL world StartPlayerLevel
+knob WOW_START_MONEY world StartPlayerMoney
+knob WOW_RATE_MONEY world Rate.Drop.Money
+knob WOW_RATE_REWARD_MONEY world Rate.RewardBonusMoney
+knob WOW_DROP_POOR world Rate.Drop.Item.Poor
+knob WOW_DROP_NORMAL world Rate.Drop.Item.Normal
+knob WOW_DROP_UNCOMMON world Rate.Drop.Item.Uncommon
+knob WOW_DROP_RARE world Rate.Drop.Item.Rare
+knob WOW_DROP_EPIC world Rate.Drop.Item.Epic
+knob WOW_DROP_LEGENDARY world Rate.Drop.Item.Legendary
+knob WOW_DROP_REFERENCED world Rate.Drop.Item.Referenced
+knob WOW_DROP_REFERENCED_AMOUNT world Rate.Drop.Item.ReferencedAmount
+knob WOW_RATE_MINING world Rate.Mining.DropAmount
+knob WOW_RATE_HERB world Rate.Herbalism.DropAmount
+knob WOW_CREATURE_HP world Rate.Creature.Normal.HP Rate.Creature.Elite.Elite.HP Rate.Creature.Elite.RARE.HP Rate.Creature.Elite.RAREELITE.HP Rate.Creature.Elite.WORLDBOSS.HP
+knob WOW_CREATURE_DAMAGE world Rate.Creature.Normal.Damage Rate.Creature.Elite.Elite.Damage Rate.Creature.Elite.RARE.Damage Rate.Creature.Elite.RAREELITE.Damage Rate.Creature.Elite.WORLDBOSS.Damage
+knob WOW_CREATURE_SPELLDMG world Rate.Creature.Normal.SpellDamage Rate.Creature.Elite.Elite.SpellDamage Rate.Creature.Elite.RARE.SpellDamage Rate.Creature.Elite.RAREELITE.SpellDamage Rate.Creature.Elite.WORLDBOSS.SpellDamage
+knob WOW_CREATURE_AGGRO world Rate.Creature.Aggro
+knob WOW_RESPAWN_CREATURE world Respawn.DynamicRateCreature
+knob WOW_RESPAWN_OBJECT world Respawn.DynamicRateGameObject
+knob WOW_CORPSE_DECAY world Corpse.Decay.NORMAL
+knob WOW_CORPSE_DECAY_LOOTED world Rate.Corpse.Decay.Looted
+knob WOW_INSTANCE_IGNORE_LEVEL world Instance.IgnoreLevel
+knob WOW_INSTANCE_IGNORE_RAID world Instance.IgnoreRaid
+knob WOW_INSTANCE_RESET_RATE world Rate.InstanceResetTime
+knob WOW_DEATH_DURABILITY world DurabilityLoss.OnDeath
 knob WOW_MAP_THREADS world MapUpdate.Threads
 knob WOW_WARDEN world Warden.Enabled
 knob WOW_BOT_XP_RATE playerbots RandomBotXPRate
