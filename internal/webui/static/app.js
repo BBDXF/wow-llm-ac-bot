@@ -1392,6 +1392,48 @@
     return true;
   }
 
+  // ---------- 主题(浅色 / 深色 / 跟随系统) ----------
+  // 首屏主题由 <head> 内联脚本按 localStorage 写好 data-theme(避免闪烁),
+  // 这里负责:顶栏三态开关的点击、按钮状态同步、auto 模式跟随系统变化。
+
+  const THEME_KEY = 'wow-llm-theme';
+  const THEME_PREFS = ['auto', 'light', 'dark'];
+
+  function themePref() {
+    const p = document.documentElement.dataset.themePref;
+    return THEME_PREFS.includes(p) ? p : 'light';
+  }
+
+  function applyThemePref(pref) {
+    const root = document.documentElement;
+    const dark = pref === 'dark' ||
+      (pref === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    root.dataset.theme = dark ? 'dark' : 'light';
+    root.dataset.themePref = pref;
+    for (const b of document.querySelectorAll('#themeSwitch button[data-theme-pref]')) {
+      const on = b.dataset.themePref === pref;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  function bindTheme() {
+    for (const b of document.querySelectorAll('#themeSwitch button[data-theme-pref]')) {
+      b.addEventListener('click', () => {
+        const pref = b.dataset.themePref;
+        try { localStorage.setItem(THEME_KEY, pref); } catch (_) { /* 记不住就算了 */ }
+        applyThemePref(pref);
+      });
+    }
+    // auto 模式下系统主题变了要跟着变
+    if (window.matchMedia) {
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+        if (themePref() === 'auto') applyThemePref('auto');
+      });
+    }
+    applyThemePref(themePref()); // 只同步按钮状态;主题本身内联脚本已定
+  }
+
   // ---------- 关于弹窗 ----------
 
   function bindAbout() {
@@ -1458,6 +1500,7 @@
     bindLogControls();
     bindConfigForm();
     bindSettingsNav();
+    bindTheme();
     bindAbout();
 
     $('#botsRefresh').addEventListener('click', () => { pollBots(); loadNames(); });
