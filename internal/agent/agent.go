@@ -27,6 +27,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/BBDXF/wow-llm-ac-bot/internal/botctl"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
@@ -99,6 +100,10 @@ type randSource interface {
 // independent of what the model decides (docs/design.md 8.2 point 4), and
 // probability gating for ambient events (8.2.1).
 type Agent struct {
+	// Behavior runs playerbots commands for bot_act (nil = the tool is not offered).
+	Behavior botctl.Runner
+	lastAct  map[uint32]time.Time
+
 	lastFrom sync.Map // botGuid -> name of the last player who whispered / spoke to it (dashboard only)
 
 	LLM    llm.Client
@@ -165,6 +170,7 @@ func New(client llm.Client, b Bridge, minCooldown time.Duration) *Agent {
 		minCooldown: minCooldown,
 		rand:        globalRand{},
 		lastSaid:    map[uint32]time.Time{},
+		lastAct:     map[uint32]time.Time{},
 		history:     map[uint32][]historyLine{},
 		botGroup:    map[uint32]string{},
 		states:      map[uint32]cachedState{},
@@ -448,7 +454,12 @@ func (a *Agent) decideInner(ctx context.Context, botGuid uint32, userMessage, fa
 		}
 	}
 
-	tools := []llm.Tool{botSayTool, noActionTool}
+	baseTools := []llm.Tool{botSayTool, noActionTool}
+	if a.Behavior != nil && !autonomous {
+		baseTools = append(baseTools, botActTool)
+		systemPrompt += behaviorRule
+	}
+	tools := append([]llm.Tool(nil), baseTools...)
 	researchTools := []llm.Tool(nil)
 	if a.Research != nil && !autonomous {
 		researchTools = a.Research.LLMTools(a.ResearchTools)
@@ -473,7 +484,7 @@ func (a *Agent) decideInner(ctx context.Context, botGuid uint32, userMessage, fa
 		started := time.Now()
 		callTools := tools
 		if round >= a.researchCap() {
-			callTools = []llm.Tool{botSayTool, noActionTool}
+			callTools = baseTools
 		}
 		msg := userMessage + notes
 		if round >= a.researchCap() && notes != "" {
@@ -495,6 +506,23 @@ func (a *Agent) decideInner(ctx context.Context, botGuid uint32, userMessage, fa
 			break
 		}
 		notes += a.runResearch(ctx, botGuid, channel, tc)
+	}
+
+	if tc.Name == "bot_act" {
+		name := ""
+		if profile != nil {
+			name = profile.Name
+		}
+		if name == "" {
+			a.mu.Lock()
+			name = a.names[botGuid]
+			a.mu.Unlock()
+		}
+		reply := a.runBehavior(ctx, botGuid, channel, name, tc)
+		if reply == "" {
+			return nil
+		}
+		tc = llm.ToolCall{Name: "bot_say", Arguments: mustMarshal(map[string]any{"text": reply})}
 	}
 
 	switch tc.Name {

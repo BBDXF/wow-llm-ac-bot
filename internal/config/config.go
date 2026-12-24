@@ -135,6 +135,10 @@ type BotConfig struct {
 	BlockCommands bool     `yaml:"block_commands"`
 	ExtraCommands []string `yaml:"extra_commands"`
 
+	// AllowBehavior lets the model switch a bot between follow / stay / roam (tool bot_act) when a
+	// player asks. Needs the one-click image's console or soap.enabled; otherwise the tool is not offered.
+	AllowBehavior bool `yaml:"allow_behavior"`
+
 	// AgentTools names the MCP tools the bot's own model may call on
 	// whispers / party questions (never ambient remarks). Default
 	// every MCP tool except bot_say (the agent has its own) and the SOAP
@@ -218,7 +222,7 @@ func Default() Config {
 			QueueSize:      32,
 			MaxRetries:     2,
 		},
-		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, BlockCommands: true, AgentTools: []string{"web_search", "http_get", "lookup_quest", "lookup_item", "bot_query_profile", "list_active_bots"}, ResearchCalls: 3, SearchEngines: []string{"so360", "bing-cn"}, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
+		Bot: BotConfig{ReplyMinCooldownSeconds: 60, AmbientReplyProbability: 0.1, PartyHistoryLines: 20, RequireCJK: true, BlockCommands: true, AllowBehavior: true, AgentTools: []string{"web_search", "http_get", "lookup_quest", "lookup_item", "bot_query_profile", "list_active_bots"}, ResearchCalls: 3, SearchEngines: []string{"so360", "bing-cn"}, StateRefreshSeconds: 300, ContextResetRatio: 0.8},
 		SOAP: SOAPConfig{
 			Enabled:     false,
 			PasswordEnv: "WOW_LLM_SOAP_PASSWORD",

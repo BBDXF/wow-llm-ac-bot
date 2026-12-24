@@ -105,3 +105,14 @@ assistant、dungeonmaster 等。多是独立小模块,但:每个都可能要手�
 - 配置项名称在不同 playerbots 版本里可能不同(`Playerbots.` 与 `AiPlayerbot.` 前缀都出现过),
   入口脚本现有 `set_conf` 用的是 `Playerbots.` 前缀,新增前需对照镜像内实际文件。
 - 修改倍率是否影响 bot(`RandomBotXPRate` 会再乘一次)未验证。
+
+## 6. 已落地(A 类 + B 类第一项)
+
+- 随机 bot 默认 60 个;等级以真人平均等级为中心(60% 在 ±10 级、10% 更低、30% 更高),`internal/levelmgr`。
+- 可选游戏参数环境变量(倍率、线程数、Warden、bot 邀请/战场/公会/活跃度),见 `deploy/deploy.md`。
+- `bot_act`:按对话切换 bot 行为(follow / stay / roam),`internal/agent/behavior.go`、`internal/botctl`。
+
+## 7. "bot 更像人"目标下,各参考方案可借鉴的点
+
+见对话记录;要点:lathcf 方案的 `.env` 驱动、nennas 的"生机度"参数、官方 LevelBrackets 动态分布、
+mod-ollama-chat / mod-pbc 的 LLM 接入方式(对比我们的事件过滤与冷却设计)、Jslquintero 的账号通用坐骑/成就与 ah-bot。

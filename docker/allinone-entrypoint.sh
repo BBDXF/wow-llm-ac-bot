@@ -29,10 +29,14 @@ set_conf() { sed -i -E "s|^Playerbots\.$1 = .*|Playerbots.$1 = $2|" etc/modules/
 export WOW_RENAME_SQL=/config/rename-bots.sql
 export WOW_RESTART_MARKER=/config/restart-server
 export WOW_AC_CONSOLE=/tmp/ac-console
+# The gateway keeps the random bots' level brackets centred on the real players
+# (60% within +-10 levels of their average, 10% below, 30% above) by rewriting
+# this file and sending "reload config". WOW_BOT_LEVELS=off disables it.
+export WOW_PLAYERBOTS_CONF=/opt/acore/etc/modules/playerbots.conf
 
-# Random bots populate the world; keep the default small so problems are easy
-# to debug (the stock config uses 100). Rewritten on every start.
-RANDOM_BOTS="${WOW_RANDOM_BOTS:-40}"
+# Random bots populate the world (stock config: 500; 60 keeps a small LAN server
+# light). Rewritten on every start.
+RANDOM_BOTS="${WOW_RANDOM_BOTS:-60}"
 sed -i -E "s|^Playerbots\.MinRandomBots = .*|Playerbots.MinRandomBots = ${RANDOM_BOTS}|; s|^Playerbots\.MaxRandomBots = .*|Playerbots.MaxRandomBots = ${RANDOM_BOTS}|" etc/modules/playerbots.conf
 
 # playerbots' own chatter (preset replies to whispers/party/say, dungeon and
@@ -54,6 +58,33 @@ else
 fi
 # Mentioning an item in chat opens a trade window with the bot (playerbots default; made explicit).
 set_conf EnableAutoTradeOnItemMention "${WOW_AUTO_TRADE:-1}"
+
+# Optional gameplay knobs. Each is applied only when its variable is set (so
+# the stock value stays otherwise); values must be plain numbers. Rewritten on
+# every start. See deploy/deploy.md.
+is_num() { case "$1" in ''|*[!0-9.]*) return 1;; esac; }
+set_world() { sed -i -E "s|^$1[[:space:]]*=.*|$1 = $2|" etc/worldserver.conf; }
+# knob VAR playerbots|world KEY...  (world: several keys may share one variable)
+knob() {
+  local var="$1" file="$2" v; shift 2
+  v="${!var:-}"; [ -n "$v" ] || return 0
+  is_num "$v" || { echo "[allinone] ignoring $var='$v' (not a number)" >&2; return 0; }
+  for k in "$@"; do
+    if [ "$file" = world ]; then set_world "$k" "$v"; else set_conf "$k" "$v"; fi
+  done
+  echo "[allinone] $var=$v applied to $*"
+}
+knob WOW_RATE_XP world Rate.XP.Kill Rate.XP.Quest Rate.XP.Quest.DF Rate.XP.Explore
+knob WOW_RATE_MONEY world Rate.Drop.Money
+knob WOW_RATE_REP world Rate.Reputation.Gain
+knob WOW_RATE_HONOR world Rate.Honor
+knob WOW_MAP_THREADS world MapUpdate.Threads
+knob WOW_WARDEN world Warden.Enabled
+knob WOW_BOT_XP_RATE playerbots RandomBotXPRate
+knob WOW_BOT_INVITE_PLAYER playerbots RandomBotInvitePlayer
+knob WOW_BOT_GUILDS playerbots RandomBotGuildCount
+knob WOW_BOT_AUTO_BG playerbots RandomBotAutoJoinBG
+knob WOW_BOT_ACTIVE_ALONE playerbots BotActiveAlone
 
 echo "================ wow-llm-ac-bot ================"
 echo "Web dashboard : http://<host>:8789   user: admin   password: ${WOW_LLM_WEBUI_PASSWORD}"

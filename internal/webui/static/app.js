@@ -23,7 +23,7 @@
 
   const KIND_GROUP = {
     chat_in: 'human', party_in: 'human', ambient_in: 'human',
-    bot_say: 'reply',
+    bot_say: 'reply', bot_act: 'reply',
     no_action: 'silent',
     error: 'error',
     session_reset: 'system', trade_decision: 'system',
@@ -344,7 +344,7 @@
     chat_in: ['收到', 'in'], party_in: ['收到', 'in'], ambient_in: ['事件', 'in'],
     filtered: ['过滤', 'skip'], cooldown_skip: ['冷却', 'skip'],
     decision: ['模型', 'proc'], web_fetch: ['查询', 'proc'],
-    bot_say: ['回复', 'say'], no_action: ['沉默', 'skip'],
+    bot_say: ['回复', 'say'], bot_act: ['行为', 'ok'], no_action: ['沉默', 'skip'],
     delivery: ['投递', 'ok'], error: ['错误', 'err'],
     session_reset: ['重置', 'sys'], trade_decision: ['交易', 'sys'],
   };
@@ -392,6 +392,7 @@
       }
       case 'web_fetch': return (e.error ? '失败：' : '') + (e.text || '') + (e.error ? ' · ' + e.error : '');
       case 'bot_say': return bot + ' ▸ ' + (e.to || '?') + '：' + (e.text || '');
+      case 'bot_act': return bot + ' 切换行为：' + ({ follow: '跟随', stay: '原地待命', roam: '自己去做任务/练级' }[e.text] || e.text);
       case 'no_action': return bot + ' 选择不回复';
       case 'delivery': return e.error ? '游戏内投递失败：' + e.error : '已投递到游戏' + (e.text ? ' · ' + e.text : '');
       case 'error': return e.error || e.text || '未知错误';
@@ -442,7 +443,7 @@
   }
 
   const GROUP_STATUS = {
-    error: ['错误', 'err'], bot_say: ['回复', 'say'], no_action: ['沉默', 'skip'],
+    error: ['错误', 'err'], bot_say: ['回复', 'say'], bot_act: ['行为', 'ok'], no_action: ['沉默', 'skip'],
     filtered: ['过滤', 'skip'], cooldown_skip: ['冷却', 'skip'],
   };
 

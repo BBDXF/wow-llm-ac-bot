@@ -90,6 +90,10 @@ bot:
   # executes them; recorded as "filtered"). extra_commands adds more names.
   block_commands: true
   extra_commands: []
+  # Let the model switch a bot between follow / stay / roam (tool bot_act) when
+  # a player asks ("去练级吧", "跟着我"). Runs the fixed playerbots commands
+  # through worldserver's console (one-click image) or SOAP (soap.enabled).
+  allow_behavior: true
   # MCP tools the bot's own model may call when answering whispers / party
   # questions (never ambient remarks). Tools are defined once, in the MCP
   # server. Empty list = no research. Names that are not registered (lookup_*

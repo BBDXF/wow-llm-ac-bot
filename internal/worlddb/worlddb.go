@@ -107,6 +107,20 @@ func (d *DB) OnlinePlayers(ctx context.Context) ([]Player, error) {
 	return out, rows.Err()
 }
 
+// RealAvgLevel is the average level of real (non-RNDBOT) characters: online
+// ones when anybody is online, otherwise all of them. n is how many characters
+// the average covers (0 = none yet).
+func (d *DB) RealAvgLevel(ctx context.Context) (avg float64, n int, err error) {
+	const q = `SELECT COALESCE(AVG(c.level), 0), COUNT(*)
+		 FROM acore_characters.characters c JOIN acore_auth.account a ON a.id = c.account
+		 WHERE a.username NOT LIKE 'RNDBOT%%' %s`
+	if err = d.sql.QueryRowContext(ctx, fmt.Sprintf(q, "AND c.online = 1")).Scan(&avg, &n); err != nil || n > 0 {
+		return avg, n, err
+	}
+	err = d.sql.QueryRowContext(ctx, fmt.Sprintf(q, "")).Scan(&avg, &n)
+	return avg, n, err
+}
+
 // BotChar is one playerbots random-bot character (dashboard rename page).
 type BotChar struct {
 	Guid  uint32 `json:"guid"`

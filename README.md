@@ -18,7 +18,7 @@ docker compose up -d
 ```
 
 - 一个容器里包含 AzerothCore + mod-playerbots + MySQL + gateway + Lua 脚本。
-- 首次启动自动建账号:`player1`–`player3` 和 `gm`(GM 3 级),密码 `wowllm`;随机 bot 默认 40 个。
+- 首次启动自动建账号:`player1`–`player3` 和 `gm`(GM 3 级),密码 `wowllm`;随机 bot 默认 60 个,等级以真人平均等级为中心分布。
 - 玩家自己组队,bot 入队后自动启用 LLM;退队自动关闭。
 - Web 控制台:`http://<主机>:8789`,默认 `admin` / `wowllm`。
 - 镜像 `ghcr.io/bbdxf/wow-llm-ac-bot` **只在打 `v*` 版本 tag 后发布**;带 `-` 的预发布

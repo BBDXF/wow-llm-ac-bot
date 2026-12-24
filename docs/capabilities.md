@@ -79,6 +79,8 @@ title: "当前支持的功能清单"
 | `bot_exec_command(botName, command)` | ⚠️ | 默认**不注册**:需 `mcp.allow_soap: true` + `soap.enabled: true` + AC 侧 `SOAP.Enabled = 1` |
 | `bot_inspect(botName, query)` | ⚠️ | 同上 |
 
+**agent 自带(不是 MCP 工具)**:`bot_act(mode, text)`——玩家明确要求"跟着我 / 在这等 / 自己去练级"时,模型切换 bot 行为(follow / stay / roam,固定命令,不能写命令)并回一句话。`bot.allow_behavior` 默认开;一键镜像走 worldserver 控制台 `playerbots exec`,其他部署需要 `soap.enabled`。⚠️ 未在游戏里实测。
+
 **全局(不需要 `botId`)**:
 
 | 工具 | 状态 | 依赖的配置 |

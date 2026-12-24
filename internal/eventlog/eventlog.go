@@ -25,6 +25,7 @@ const (
 	KindPartyIn       Kind = "party_in"
 	KindBotSay        Kind = "bot_say"   // the agent decided to reply
 	KindNoAction      Kind = "no_action" // the agent decided to stay silent
+	KindBotAct        Kind = "bot_act"   // the agent changed the bot's behavior (Text=mode)
 	KindTradeDecision Kind = "trade_decision"
 	// KindDecision is the debugging trace of one model call: the exact
 	// prompts sent, the tool chosen, latency. Paired with a bot_say/no_action.

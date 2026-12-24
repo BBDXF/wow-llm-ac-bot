@@ -36,12 +36,14 @@ import (
 	"time"
 
 	"github.com/BBDXF/wow-llm-ac-bot/internal/agent"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/botctl"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/bridge"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/config"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/eventlog"
-	"github.com/BBDXF/wow-llm-ac-bot/internal/restarter"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/levelmgr"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/llm"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/mcpserver"
+	"github.com/BBDXF/wow-llm-ac-bot/internal/restarter"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/soap"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/webfetch"
 	"github.com/BBDXF/wow-llm-ac-bot/internal/webui"
@@ -121,6 +123,13 @@ func main() {
 	ag.RequireCJK = cfg.Bot.RequireCJK
 	ag.BlockCommands, ag.ExtraCommands = cfg.Bot.BlockCommands, cfg.Bot.ExtraCommands
 	ag.ResearchCalls = cfg.Bot.ResearchCalls
+	if cfg.Bot.AllowBehavior {
+		if console := os.Getenv("WOW_AC_CONSOLE"); console != "" {
+			ag.Behavior = botctl.Console{Path: console}
+		} else if cfg.SOAP.Enabled {
+			ag.Behavior = botctl.SOAPExec{Client: soap.NewClient(cfg.SOAP.URL, cfg.SOAP.Username, cfg.SOAP.Password())}
+		}
+	}
 	ag.EventLog = eventlog.New(cfg.WebUI.EventLogCapacity)
 
 	// This is the stage-3/4 closed loop: AC's RpcEmit("bot.event.chat"/
@@ -145,6 +154,14 @@ func main() {
 		defer db.Close()
 		worldDB = db
 		mcpserver.RegisterGlobalTools(mcpSrv, db)
+		// One-click image: keep the random bots' levels centred on the real players.
+		if confPath, console := os.Getenv("WOW_PLAYERBOTS_CONF"), os.Getenv("WOW_AC_CONSOLE"); confPath != "" && console != "" && os.Getenv("WOW_BOT_LEVELS") != "off" {
+			go levelmgr.Run(context.Background(), levelSource{db}, levelmgr.Files{
+				Read:   func() (string, error) { b, err := os.ReadFile(confPath); return string(b), err },
+				Write:  func(s string) error { return os.WriteFile(confPath, []byte(s), 0o644) },
+				Reload: func(ctx context.Context) error { return botctl.Console{Path: console}.Run(ctx, "reload config") },
+			}, 5*time.Minute)
+		}
 	} else {
 		log.Println("gateway: no database.dsn configured, lookup_quest/lookup_item tools are disabled")
 	}
@@ -295,4 +312,11 @@ func waitForShutdown(servers ...*http.Server) {
 	for _, srv := range servers {
 		_ = srv.Shutdown(ctx)
 	}
+}
+
+// levelSource adapts worlddb to levelmgr.Source.
+type levelSource struct{ db *worlddb.DB }
+
+func (l levelSource) AvgLevel(ctx context.Context) (float64, int, error) {
+	return l.db.RealAvgLevel(ctx)
 }
