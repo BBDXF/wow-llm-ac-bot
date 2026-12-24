@@ -59,7 +59,7 @@
   <button class="tab is-active" data-view="conversations" type="button">交互记录</button>
   <button class="tab" data-view="logs" type="button">Gateway 日志</button>
   <button class="tab" data-view="bots" type="button">在线角色</button>
-  <button class="tab" data-view="cmds" type="button">常用指令</button>
+  <button class="tab" data-view="gm" type="button">GM 工具</button>
   <button class="tab" data-view="settings" type="button">设置</button>
 </nav>
 
@@ -145,23 +145,109 @@
     </div>
   </section>
 
-  <section class="view" id="view-cmds">
+  <!-- ═══════════ GM 工具 + 命令参考 ═══════════ -->
+  <section class="view" id="view-gm">
     <div class="scroll">
-      <div class="online cmds">
-        <h2 class="online-h">使用前先看</h2>
-        <p class="hint cmdnote">用 <b>gm</b> 账号(GM 等级 3,默认密码 wowllm)登录游戏,在聊天框输入以 <code>.</code> 开头的命令。命令作用于<b>当前选中的目标</b>(点选玩家或 bot),没选中就作用于自己。点击命令可复制。下面标「未验证」的是我凭 AzerothCore 文档整理、没在本镜像里实测过的。</p>
+      <div class="online gmwrap">
+        <div class="gm-head">
+          <h2 class="online-h">GM 工具</h2>
+          <p class="hint cmdnote">常用操作在这里直接执行,不用登录 GM 账号进游戏打字。命令通过 worldserver 控制台执行(仅一键镜像支持);金币和物品发到角色邮箱,需要玩家在游戏里打开邮箱领取。<b>目标只选普通玩家角色(不含随机 bot / 拍卖行 bot)</b>。</p>
+        </div>
+
+        <div class="gm-target olist" id="gmTargetBox">
+          <div class="gm-target-row">
+            <label class="gm-label" for="gmTargetSearch">目标角色</label>
+            <div class="gm-search-wrap">
+              <input class="input gm-target-input" id="gmTargetSearch" type="search" placeholder="输入角色名或账号搜索，例如 小德之神 / PLAYER2" autocomplete="off" spellcheck="false">
+              <div class="gm-suggest" id="gmSuggest" hidden></div>
+            </div>
+            <button class="btn btn-ghost" id="gmTargetClear" type="button" hidden>清除</button>
+          </div>
+          <div class="gm-target-selected" id="gmTargetSelected" hidden></div>
+          <div class="hint gm-target-hint" id="gmTargetHint">还没有选择目标角色。搜索并点选一个玩家角色后再执行操作。</div>
+        </div>
+
+        <div class="gm-grid">
+          <section class="gm-card" id="gmCardMoney">
+            <h3 class="gm-card-h">发放金币</h3>
+            <p class="hint gm-card-note">通过邮箱发给目标角色，玩家打开邮箱领取。1 金 = 100 银 = 10000 铜。</p>
+            <div class="gm-money-row">
+              <label class="gm-field"><span>金</span><input class="input gm-num" id="gmGold" type="number" min="0" max="200000" step="1" value="100" inputmode="numeric"></label>
+              <label class="gm-field"><span>银</span><input class="input gm-num" id="gmSilver" type="number" min="0" max="99" step="1" value="0" inputmode="numeric"></label>
+              <label class="gm-field"><span>铜</span><input class="input gm-num" id="gmCopper" type="number" min="0" max="99" step="1" value="0" inputmode="numeric"></label>
+            </div>
+            <div class="gm-actions">
+              <button class="btn btn-primary" id="gmMoneyBtn" type="button" disabled>发送到邮箱</button>
+              <span class="gm-msg" id="gmMoneyMsg" role="status"></span>
+            </div>
+          </section>
+
+          <section class="gm-card" id="gmCardItem">
+            <h3 class="gm-card-h">发放物品</h3>
+            <p class="hint gm-card-note">填物品 ID 查询名称，再决定数量。一封信最多 12 组（按物品堆叠数计算），唯一物品受最大持有数限制。</p>
+            <div class="gm-item-row">
+              <label class="gm-field gm-item-id"><span>物品 ID</span><input class="input gm-num" id="gmItemId" type="number" min="1" step="1" placeholder="例如 6948" inputmode="numeric"></label>
+              <button class="btn" id="gmItemLookup" type="button">查询</button>
+              <label class="gm-field gm-item-count"><span>数量</span><input class="input gm-num" id="gmItemCount" type="number" min="1" step="1" value="1" inputmode="numeric"></label>
+            </div>
+            <div class="gm-item-info" id="gmItemInfo" hidden></div>
+            <div class="gm-actions">
+              <button class="btn btn-primary" id="gmItemBtn" type="button" disabled>发送到邮箱</button>
+              <span class="gm-msg" id="gmItemMsg" role="status"></span>
+            </div>
+          </section>
+
+          <section class="gm-card" id="gmCardChar">
+            <h3 class="gm-card-h">角色调整</h3>
+            <p class="hint gm-card-note">设置等级对在线/离线角色都生效;重置天赋离线角色下次登录生效。请确认选中的是目标角色。</p>
+            <div class="gm-char-row">
+              <label class="gm-field"><span>设置等级 (1-80)</span><input class="input gm-num" id="gmLevel" type="number" min="1" max="80" step="1" placeholder="80" inputmode="numeric"></label>
+              <button class="btn" id="gmLevelBtn" type="button" disabled>设置等级</button>
+            </div>
+            <div class="gm-actions gm-actions-second">
+              <button class="btn" id="gmResetTalentsBtn" type="button" disabled>重置天赋</button>
+              <span class="gm-msg" id="gmCharMsg" role="status"></span>
+            </div>
+          </section>
+
+          <section class="gm-card" id="gmCardServer">
+            <h3 class="gm-card-h">服务器</h3>
+            <p class="hint gm-card-note">全服公告会在所有在线玩家聊天框显示;保存会把在线角色数据立刻落库。</p>
+            <div class="gm-announce-row">
+              <input class="input gm-announce" id="gmAnnounceText" type="text" maxlength="300" placeholder="输入全服公告内容（不超过 300 字，不能换行）" autocomplete="off">
+              <button class="btn" id="gmAnnounceBtn" type="button">发送公告</button>
+            </div>
+            <div class="gm-actions">
+              <button class="btn" id="gmSaveBtn" type="button">保存所有角色</button>
+              <span class="gm-msg" id="gmServerMsg" role="status"></span>
+            </div>
+          </section>
+        </div>
+
+
+      <div class="gm-ref-head">
+        <h2 class="online-h">命令参考</h2>
+        <p class="hint cmdnote">以下是在游戏内聊天框(用 <b>gm</b> 账号,GM 等级 3,默认密码 wowllm,命令以 <code>.</code> 开头)或控制台里用的命令,作用于当前选中的目标(没选中就是自己)。点击命令可复制。标「未验证」的没在本镜像里实测过。</p>
+        <div class="gm-ref-filter">
+          <input class="input input-search" id="gmRefSearch" type="search" placeholder="筛选命令或说明…" autocomplete="off" aria-label="筛选命令参考">
+          <span class="hint" id="gmRefCount"></span>
+        </div>
+      </div>
+      <div class="cmds" id="gmRef">
         <h2 class="online-h">加钱</h2>
-        <p class="hint cmdnote">金额的单位是铜币:1 银 = 100,1 金 = 10000。</p>
+        <p class="hint cmdnote">游戏内聊天框的 <code>.modify money</code> 单位是铜币:1 银 = 100,1 金 = 10000,作用于当前选中目标(没选中就是自己);上面的「发放金币」走服务器邮箱,玩家打开邮箱领取。控制台也可以用 <code>.send money 角色名 "标题" "正文" 100g</code> 发钱邮件。</p>
         <div class="olist">
           <div class="cmdrow"><code class="cmd" title="点击复制">.modify money 1000000</code><span class="cmddesc">加 100 金</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.modify money -500000</code><span class="cmddesc">扣 50 金(负数就是扣)</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.modify money -2000000000</code><span class="cmddesc">大额扣钱,把钱清到接近 0(未验证)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.send money 小德之神 "GM 金币" "来自 GM 工具的金币发放" 1000000</code><span class="cmddesc">控制台/邮箱:给角色发 100 金(金额单位是铜币,也支持 100g 写法)</span></div>
         </div>
         <h2 class="online-h">加装备 / 物品</h2>
         <p class="hint cmdnote">需要物品 ID:到 db.nfuwow.com 或 wowhead 搜物品,地址里的数字就是 ID;也可以游戏里用 .lookup item 查(中文名能否查到取决于数据库有没有中文本地化,未验证)。背包满了会失败。</p>
         <div class="olist">
           <div class="cmdrow"><code class="cmd" title="点击复制">.lookup item 秩序</code><span class="cmddesc">按名字查物品 ID(未验证中文)</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.additem 49623</code><span class="cmddesc">给目标一件物品(ID 49623,暗月之魂)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.send items 小德之神 "GM 物品" "来自 GM 工具的物品发放" 6948:1</code><span class="cmddesc">控制台/邮箱:给角色发物品,一封信最多 12 组</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.additem 6948 5</code><span class="cmddesc">给 5 个(数量写在 ID 后面)</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.additem 6948 -5</code><span class="cmddesc">扣掉 5 个(负数是删除,未验证)</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.additemset 1</code><span class="cmddesc">给整套装备(套装 ID)</span></div>
@@ -232,10 +318,11 @@
           <div class="cmdrow"><code class="cmd" title="点击复制">.modify speed all 3</code><span class="cmddesc">移动速度 3 倍</span></div>
         </div>
         <h2 class="online-h">还原 / 重置</h2>
+        <p class="hint cmdnote">重置天赋可以给离线角色用(下次登录生效);<b>.reset spells / .reset stats 只能对选中的在线角色使用</b>,离线角色执行会让 worldserver 崩溃。</p>
         <div class="olist">
           <div class="cmdrow"><code class="cmd" title="点击复制">.reset talents</code><span class="cmddesc">重置目标的天赋(也可用天赋 NPC)</span></div>
-          <div class="cmdrow"><code class="cmd" title="点击复制">.reset spells</code><span class="cmddesc">重置目标的技能(未验证)</span></div>
-          <div class="cmdrow"><code class="cmd" title="点击复制">.reset stats</code><span class="cmddesc">重置属性点(未验证)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.reset spells</code><span class="cmddesc">重置目标的技能(只在选中在线角色时用;离线角色会崩服,未验证)</span></div>
+          <div class="cmdrow"><code class="cmd" title="点击复制">.reset stats</code><span class="cmddesc">重置属性点(只在选中在线角色时用;离线角色会崩服,未验证)</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.character level 1</code><span class="cmddesc">把目标降回 1 级(未验证,技能和装备不会自动清)</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.revive</code><span class="cmddesc">复活目标</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.cooldown</code><span class="cmddesc">清除目标的技能冷却</span></div>
@@ -259,6 +346,7 @@
           <div class="cmdrow"><code class="cmd" title="点击复制">.saveall</code><span class="cmddesc">立即保存所有在线角色</span></div>
           <div class="cmdrow"><code class="cmd" title="点击复制">.server shutdown 30</code><span class="cmddesc">30 秒后关服(容器会自动重启吗取决于 compose 设置)</span></div>
         </div>
+      </div>
       </div>
     </div>
   </section>

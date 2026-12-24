@@ -102,18 +102,28 @@
   // 复制到剪贴板：clipboard API 需要 secure context，LAN 上多半是 http，
   // 所以带 execCommand 兜底。
   async function copyText(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch (_) { /* fall through */ }
+    // 先走 clipboard API；非 secure context(http LAN)直接跳到 execCommand。
+    // 注意：await 之后浏览器会判定「不在用户手势里」导致 execCommand 失败,
+    // 而且失败时还要多等一个 Promise 微任务,所以把兜底放在能同步执行的地方。
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) { /* 被拒(权限/焦点)时往下兜底 */ }
+    }
     const ta = document.createElement('textarea');
     ta.value = text;
-    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;';
     document.body.appendChild(ta);
+    ta.focus();
     ta.select();
+    ta.setSelectionRange(0, ta.value.length);
     let ok = false;
     try { ok = document.execCommand('copy'); } catch (_) { /* ignore */ }
     ta.remove();
+    // 兜底也失败就弹手动复制框,别让「点了没反应」
+    if (!ok) prompt('浏览器不允许自动复制，请按 Ctrl+C 复制：', text);
     return ok;
   }
 
@@ -958,6 +968,483 @@
     });
   }
 
+  // ---------- GM 工具 + 命令参考 ----------
+
+  const gmState = {
+    target: null,         // 选中的角色对象 {guid,name,account,level,money,online,...}
+    chars: [],
+    charsLoaded: false,
+    charTimer: 0,
+    charSeq: 0,
+    suggestIndex: -1,
+    item: null,
+    itemSeq: 0,
+    shown: false,         // 是否已经加载过初始列表
+  };
+
+  function fmtMoney(copper) {
+    copper = Math.max(0, Math.floor(Number(copper) || 0));
+    const gold = Math.floor(copper / 10000);
+    const silver = Math.floor((copper % 10000) / 100);
+    const cop = copper % 100;
+    return gold + '金' + silver + '银' + cop + '铜';
+  }
+
+  function gmMsg(id, text, cls) {
+    const n = $(id);
+    if (!n) return;
+    n.textContent = text || '';
+    n.className = 'gm-msg' + (cls ? ' ' + cls : '');
+  }
+
+  // 统一错误文本：优先用后端返回的纯文本，否则给 HTTP 状态
+  async function gmError(res) {
+    const t = (await res.text()).trim();
+    return t || ('HTTP ' + res.status);
+  }
+
+  async function gmPost(url, body) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    let data = null;
+    const text = await res.text();
+    try { data = JSON.parse(text); } catch (_) { /* 非 JSON 错误 */ }
+    if (!res.ok) throw new Error((text || '').trim() || ('HTTP ' + res.status));
+    return data || { ok: true, message: '已完成' };
+  }
+
+  function gmTargetReady() {
+    return Boolean(gmState.target && gmState.target.name);
+  }
+
+  function gmRequireTarget(msgId) {
+    if (gmTargetReady()) return true;
+    gmMsg(msgId, '请先在上方选择目标角色', 'is-err');
+    return false;
+  }
+
+  function gmSyncButtons() {
+    const ok = gmTargetReady();
+    for (const id of ['#gmMoneyBtn', '#gmItemBtn', '#gmLevelBtn', '#gmResetTalentsBtn']) {
+      const b = $(id);
+      if (!b) continue;
+      let enabled = ok;
+      if (id === '#gmItemBtn') enabled = ok && Boolean(gmState.item) && Number($('#gmItemCount').value) > 0;
+      if (id === '#gmLevelBtn') {
+        const lv = Number($('#gmLevel').value);
+        enabled = ok && lv >= 1 && lv <= 80;
+      }
+      b.disabled = !enabled;
+    }
+  }
+
+  function renderGMTarget() {
+    const box = $('#gmTargetSelected');
+    const hint = $('#gmTargetHint');
+    const clear = $('#gmTargetClear');
+    box.textContent = '';
+    const t = gmState.target;
+    if (!t) {
+      box.hidden = true;
+      hint.hidden = false;
+      hint.textContent = '还没有选择目标角色。搜索并点选一个玩家角色后再执行操作。';
+      clear.hidden = true;
+      gmSyncButtons();
+      return;
+    }
+    box.hidden = false;
+    hint.hidden = true;
+    clear.hidden = false;
+    const name = el('span', 'gm-target-name', t.name);
+    const tag = el('span', 'gm-target-tag' + (t.online ? ' is-online' : ''), t.online ? '在线' : '离线');
+    const lv = el('span', 'gm-target-meta', '等级 ' + t.level);
+    const money = el('span', 'gm-target-meta', '金币 ' + fmtMoney(t.money));
+    const acc = el('span', 'gm-target-meta', '账号 ' + t.account);
+    box.append(name, tag, lv, money, acc);
+    // 同步搜索框显示，但不覆盖正在输入的搜索词（仅在输入框为空时填充）
+    const input = $('#gmTargetSearch');
+    if (input && !input.value.trim()) input.value = t.name;
+    gmSyncButtons();
+  }
+
+  function gmSelectTarget(ch) {
+    if (!ch || !ch.name) return;
+    gmState.target = ch;
+    gmState.suggestIndex = -1;
+    $('#gmSuggest').hidden = true;
+    const input = $('#gmTargetSearch');
+    if (input) input.value = '';
+    renderGMTarget();
+    gmMsg('#gmMoneyMsg', '', '');
+    gmMsg('#gmItemMsg', '', '');
+    gmMsg('#gmCharMsg', '', '');
+  }
+
+  function renderGMSuggest() {
+    const box = $('#gmSuggest');
+    box.textContent = '';
+    const list = gmState.chars || [];
+    if (!list.length) {
+      box.append(el('div', 'gm-suggest-empty', '没有找到玩家角色（不含 bot）'));
+      box.hidden = false;
+      gmState.suggestIndex = -1;
+      return;
+    }
+    list.forEach((ch, i) => {
+      const b = el('button', 'gm-suggest-item' + (i === gmState.suggestIndex ? ' is-active' : ''));
+      b.type = 'button';
+      b.dataset.gmIndex = String(i);
+      const tag = el('span', 'gm-suggest-tag' + (ch.online ? ' is-online' : ''), ch.online ? '在线' : '离线');
+      b.append(
+        el('span', 'gm-suggest-name', ch.name),
+        tag,
+        el('span', 'gm-suggest-meta', 'Lv.' + ch.level + ' · ' + ch.account + ' · ' + fmtMoney(ch.money)),
+      );
+      box.append(b);
+    });
+    box.hidden = false;
+  }
+
+  async function gmSearchChars(q) {
+    const box = $('#gmSuggest');
+    const seq = ++gmState.charSeq;
+    try {
+      const res = await fetch('/api/gm/characters?q=' + encodeURIComponent(q || ''));
+      if (!res.ok) throw new Error(await gmError(res));
+      const list = await res.json();
+      if (seq !== gmState.charSeq) return; // 过期响应
+      gmState.chars = Array.isArray(list) ? list : [];
+      gmState.charsLoaded = true;
+      gmState.suggestIndex = -1;
+      renderGMSuggest();
+    } catch (err) {
+      if (seq !== gmState.charSeq) return;
+      box.textContent = '';
+      box.append(el('div', 'gm-suggest-empty', '读取角色失败：' + (err.message || err)));
+      box.hidden = false;
+    }
+  }
+
+  function gmHideSuggest() {
+    const box = $('#gmSuggest');
+    if (box) box.hidden = true;
+    gmState.suggestIndex = -1;
+  }
+
+  function bindGMTarget() {
+    const input = $('#gmTargetSearch');
+    const box = $('#gmSuggest');
+    input.addEventListener('input', () => {
+      clearTimeout(gmState.charTimer);
+      const q = input.value.trim();
+      gmState.charTimer = setTimeout(() => gmSearchChars(q), 250);
+    });
+    input.addEventListener('focus', () => {
+      if (!input.value.trim() && gmState.charsLoaded) renderGMSuggest();
+    });
+    input.addEventListener('keydown', (ev) => {
+      const list = gmState.chars || [];
+      if (!box || box.hidden) {
+        if (ev.key === 'ArrowDown' && gmState.charsLoaded) { renderGMSuggest(); ev.preventDefault(); }
+        return;
+      }
+      if (ev.key === 'ArrowDown') {
+        gmState.suggestIndex = Math.min(list.length - 1, gmState.suggestIndex + 1);
+        renderGMSuggest(); ev.preventDefault();
+      } else if (ev.key === 'ArrowUp') {
+        gmState.suggestIndex = Math.max(0, gmState.suggestIndex - 1);
+        renderGMSuggest(); ev.preventDefault();
+      } else if (ev.key === 'Enter') {
+        const ch = list[gmState.suggestIndex >= 0 ? gmState.suggestIndex : 0];
+        if (ch) { gmSelectTarget(ch); ev.preventDefault(); }
+      } else if (ev.key === 'Escape') {
+        gmHideSuggest();
+      }
+    });
+    box.addEventListener('mousedown', (ev) => {
+      const b = ev.target.closest('.gm-suggest-item');
+      if (!b) return;
+      ev.preventDefault();
+      const i = Number(b.dataset.gmIndex);
+      if (gmState.chars[i]) gmSelectTarget(gmState.chars[i]);
+    });
+    document.addEventListener('click', (ev) => {
+      if (!ev.target.closest('.gm-search-wrap')) gmHideSuggest();
+    });
+    $('#gmTargetClear').addEventListener('click', () => {
+      gmState.target = null;
+      input.value = '';
+      input.focus();
+      renderGMTarget();
+    });
+  }
+
+  async function gmSendMoney() {
+    if (!gmRequireTarget('#gmMoneyMsg')) return;
+    const gold = Number($('#gmGold').value || 0);
+    const silver = Number($('#gmSilver').value || 0);
+    const copper = Number($('#gmCopper').value || 0);
+    if (![gold, silver, copper].every((v) => Number.isInteger(v) && v >= 0) || silver > 99 || copper > 99 || gold > 200000) {
+      gmMsg('#gmMoneyMsg', '金额无效：金 0-200000，银/铜 0-99', 'is-err');
+      return;
+    }
+    if (gold + silver + copper === 0) {
+      gmMsg('#gmMoneyMsg', '金额必须大于 0', 'is-err');
+      return;
+    }
+    const btn = $('#gmMoneyBtn');
+    btn.disabled = true;
+    gmMsg('#gmMoneyMsg', '提交中…', 'is-busy');
+    try {
+      const d = await gmPost('/api/gm/mail/money', { name: gmState.target.name, gold, silver, copper });
+      gmMsg('#gmMoneyMsg', d.message || '已发送', 'is-ok');
+    } catch (err) {
+      gmMsg('#gmMoneyMsg', '失败：' + (err.message || err), 'is-err');
+    } finally {
+      gmSyncButtons();
+    }
+  }
+
+  function gmRenderItem() {
+    const box = $('#gmItemInfo');
+    const item = gmState.item;
+    box.textContent = '';
+    if (!item) { box.hidden = true; gmSyncButtons(); return; }
+    const stack = Math.max(1, Number(item.stackable) || 1);
+    let limit = stack * 12;
+    if (Number(item.maxcount) > 0 && Number(item.maxcount) < limit) limit = Number(item.maxcount);
+    const title = el('b', null, item.name);
+    box.append(title, el('span', null, '（ID ' + item.entry + '，' + (stack > 1 ? '可堆叠 ' + stack : '不可堆叠') + '，单封邮件最多 ' + limit + ' 个）'));
+    if (item.description) {
+      const desc = el('div', null, String(item.description).replace(/<[^>]*>/g, ''));
+      box.append(desc);
+    }
+    box.hidden = false;
+    const cnt = $('#gmItemCount');
+    cnt.max = String(limit);
+    if (Number(cnt.value) > limit) cnt.value = String(limit);
+    gmSyncButtons();
+  }
+
+  async function gmLookupItem() {
+    const raw = $('#gmItemId').value.trim();
+    if (!/^[0-9]+$/.test(raw) || Number(raw) < 1) {
+      gmState.item = null;
+      gmRenderItem();
+      gmMsg('#gmItemMsg', '请输入物品 ID（正整数）', 'is-err');
+      return;
+    }
+    const seq = ++gmState.itemSeq;
+    const btn = $('#gmItemLookup');
+    btn.disabled = true;
+    gmMsg('#gmItemMsg', '查询中…', 'is-busy');
+    try {
+      const res = await fetch('/api/gm/item?id=' + encodeURIComponent(raw));
+      if (seq !== gmState.itemSeq) return;
+      if (!res.ok) throw new Error(await gmError(res));
+      const item = await res.json();
+      gmState.item = item;
+      gmMsg('#gmItemMsg', '', '');
+      gmRenderItem();
+    } catch (err) {
+      if (seq !== gmState.itemSeq) return;
+      gmState.item = null;
+      gmRenderItem();
+      gmMsg('#gmItemMsg', '查询失败：' + (err.message || err), 'is-err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function gmSendItem() {
+    if (!gmRequireTarget('#gmItemMsg')) return;
+    const idRaw = $('#gmItemId').value.trim();
+    if (!gmState.item || String(gmState.item.entry) !== idRaw) {
+      gmMsg('#gmItemMsg', '请先点「查询」确认物品', 'is-err');
+      return;
+    }
+    const count = Number($('#gmItemCount').value);
+    if (!Number.isInteger(count) || count < 1) {
+      gmMsg('#gmItemMsg', '数量必须是正整数', 'is-err');
+      return;
+    }
+    const btn = $('#gmItemBtn');
+    btn.disabled = true;
+    gmMsg('#gmItemMsg', '提交中…', 'is-busy');
+    try {
+      const d = await gmPost('/api/gm/mail/item', { name: gmState.target.name, itemId: Number(idRaw), count });
+      gmMsg('#gmItemMsg', d.message || '已发送', 'is-ok');
+    } catch (err) {
+      gmMsg('#gmItemMsg', '失败：' + (err.message || err), 'is-err');
+    } finally {
+      gmSyncButtons();
+    }
+  }
+
+  async function gmSetLevel() {
+    if (!gmRequireTarget('#gmCharMsg')) return;
+    const lv = Number($('#gmLevel').value);
+    if (!Number.isInteger(lv) || lv < 1 || lv > 80) {
+      gmMsg('#gmCharMsg', '等级必须在 1-80 之间', 'is-err');
+      return;
+    }
+    const t = gmState.target;
+    if (!confirm('把 ' + t.name + ' 的等级设为 ' + lv + '？（等级变化会重算属性；降低等级可能丢失高等级装备）')) return;
+    const btn = $('#gmLevelBtn');
+    btn.disabled = true;
+    gmMsg('#gmCharMsg', '提交中…', 'is-busy');
+    try {
+      const d = await gmPost('/api/gm/character/level', { name: t.name, level: lv });
+      gmMsg('#gmCharMsg', d.message || '已完成', 'is-ok');
+    } catch (err) {
+      gmMsg('#gmCharMsg', '失败：' + (err.message || err), 'is-err');
+    } finally {
+      gmSyncButtons();
+    }
+  }
+
+  async function gmResetTalents() {
+    if (!gmRequireTarget('#gmCharMsg')) return;
+    const t = gmState.target;
+    if (!confirm('重置 ' + t.name + ' 的天赋？' + (t.online ? '在线角色会立刻重置。' : '离线角色下次登录生效。'))) return;
+    const btn = $('#gmResetTalentsBtn');
+    btn.disabled = true;
+    gmMsg('#gmCharMsg', '提交中…', 'is-busy');
+    try {
+      const d = await gmPost('/api/gm/character/reset', { name: t.name, kind: 'talents' });
+      gmMsg('#gmCharMsg', d.message || '已完成', 'is-ok');
+    } catch (err) {
+      gmMsg('#gmCharMsg', '失败：' + (err.message || err), 'is-err');
+    } finally {
+      gmSyncButtons();
+    }
+  }
+
+  async function gmAnnounce() {
+    const text = $('#gmAnnounceText').value.trim();
+    if (!text) { gmMsg('#gmServerMsg', '请输入公告内容', 'is-err'); return; }
+    if (/[\r\n\t"\\]/.test(text)) { gmMsg('#gmServerMsg', '公告不能包含换行、制表符、引号或反斜杠', 'is-err'); return; }
+    if ([...text].length > 300) { gmMsg('#gmServerMsg', '公告不超过 300 字', 'is-err'); return; }
+    const btn = $('#gmAnnounceBtn');
+    btn.disabled = true;
+    gmMsg('#gmServerMsg', '提交中…', 'is-busy');
+    try {
+      const d = await gmPost('/api/gm/server/announce', { text });
+      gmMsg('#gmServerMsg', d.message || '已发送', 'is-ok');
+      $('#gmAnnounceText').value = '';
+    } catch (err) {
+      gmMsg('#gmServerMsg', '失败：' + (err.message || err), 'is-err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function gmSaveAll() {
+    const btn = $('#gmSaveBtn');
+    btn.disabled = true;
+    gmMsg('#gmServerMsg', '提交中…', 'is-busy');
+    try {
+      const d = await gmPost('/api/gm/server/save', {});
+      gmMsg('#gmServerMsg', d.message || '已请求保存', 'is-ok');
+    } catch (err) {
+      gmMsg('#gmServerMsg', '失败：' + (err.message || err), 'is-err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // 命令参考筛选：按行文本过滤，隐藏空分组
+  function filterGMRef() {
+    const q = ($('#gmRefSearch').value || '').trim().toLowerCase();
+    const root = $('#gmRef');
+    if (!root) return;
+    let shown = 0, total = 0;
+    for (const group of root.querySelectorAll('.olist')) {
+      let groupShown = 0;
+      for (const row of group.querySelectorAll('.cmdrow')) {
+        total++;
+        const hit = !q || row.textContent.toLowerCase().includes(q);
+        row.classList.toggle('is-hidden', !hit);
+        if (hit) { groupShown++; shown++; }
+      }
+      group.hidden = q !== '' && groupShown === 0;
+    }
+    // 空分组对应的标题/说明隐藏（每个 h2.online-h 与紧随其后的节点一起处理）
+    const kids = Array.from(root.children);
+    let hideHead = false;
+    for (let i = 0; i < kids.length; i++) {
+      const n = kids[i];
+      if (n.matches && n.matches('h2.online-h')) {
+        // 找该标题到下一个标题之间的 .olist 是否有可见行
+        let any = false;
+        for (let j = i + 1; j < kids.length && !(kids[j].matches && kids[j].matches('h2.online-h')); j++) {
+          if (kids[j].classList.contains('olist') && !kids[j].hidden) any = true;
+        }
+        hideHead = q !== '' && !any;
+        n.hidden = hideHead;
+      } else if (n.matches && n.matches('.cmdnote')) {
+        // 只在这个标题被隐藏时隐藏说明
+        n.hidden = hideHead;
+      }
+    }
+    const cnt = $('#gmRefCount');
+    if (cnt) cnt.textContent = q ? ('匹配 ' + shown + ' / ' + total + ' 条') : ('共 ' + total + ' 条');
+    let empty = root.querySelector('.gm-ref-empty');
+    if (shown === 0 && q) {
+      if (!empty) {
+        empty = el('div', 'gm-ref-empty', '没有匹配的命令');
+        root.append(empty);
+      }
+      empty.hidden = false;
+    } else if (empty) {
+      empty.hidden = true;
+    }
+  }
+
+  function bindGM() {
+    bindGMTarget();
+    for (const id of ['#gmGold', '#gmSilver', '#gmCopper']) {
+      $(id).addEventListener('input', () => gmSyncButtons());
+    }
+    for (const id of ['#gmGold', '#gmSilver', '#gmCopper']) {
+      $(id).addEventListener('keydown', (ev) => { if (ev.key === 'Enter') gmSendMoney(); });
+    }
+    $('#gmMoneyBtn').addEventListener('click', gmSendMoney);
+    $('#gmItemLookup').addEventListener('click', gmLookupItem);
+    $('#gmItemId').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') gmLookupItem(); });
+    $('#gmItemId').addEventListener('input', () => {
+      const raw = $('#gmItemId').value.trim();
+      if (!gmState.item || String(gmState.item.entry) !== raw) {
+        gmState.item = null;
+        gmRenderItem();
+      }
+    });
+    $('#gmItemCount').addEventListener('input', () => gmSyncButtons());
+    $('#gmItemCount').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') gmSendItem(); });
+    $('#gmItemBtn').addEventListener('click', gmSendItem);
+    $('#gmLevel').addEventListener('input', () => gmSyncButtons());
+    $('#gmLevel').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') gmSetLevel(); });
+    $('#gmLevelBtn').addEventListener('click', gmSetLevel);
+    $('#gmResetTalentsBtn').addEventListener('click', gmResetTalents);
+    $('#gmAnnounceBtn').addEventListener('click', gmAnnounce);
+    $('#gmAnnounceText').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') gmAnnounce(); });
+    $('#gmSaveBtn').addEventListener('click', gmSaveAll);
+    $('#gmRefSearch').addEventListener('input', debounce(filterGMRef, 80));
+    filterGMRef();
+    renderGMTarget();
+  }
+
+  function onShowGM() {
+    if (!gmState.shown) {
+      gmState.shown = true;
+      gmSearchChars('');
+    }
+    filterGMRef();
+  }
+
   // ---------- 设置 ----------
 
   function showCfgAlert(cls, title, body) {
@@ -1409,7 +1896,7 @@
 
   // ---------- 设置页：分组切换 / 子导航 / hash 深链 ----------
 
-  const VIEWS = new Set(['conversations', 'logs', 'bots', 'cmds', 'settings']);
+  const VIEWS = new Set(['conversations', 'logs', 'bots', 'gm', 'settings']);
 
   function settingsSections() {
     return Array.from(document.querySelectorAll('#view-settings .setsec'));
@@ -1485,7 +1972,8 @@
     try { raw = decodeURIComponent(location.hash.slice(1)); } catch (_) { return false; }
     if (!raw) return false;
     const slash = raw.indexOf('/');
-    const view = slash > -1 ? raw.slice(0, slash) : raw;
+    let view = slash > -1 ? raw.slice(0, slash) : raw;
+    if (view === 'cmds') view = 'gm'; // 旧深链兼容
     if (!VIEWS.has(view)) return false;
     const sec = slash > -1 ? raw.slice(slash + 1) : '';
     showView(view, sec || undefined);
@@ -1564,6 +2052,7 @@
       pollBots();
     }
     if (name === 'bots') loadNames();
+    if (name === 'gm') onShowGM();
     if (name === 'settings') {
       loadRestart();
       loadLevels();
@@ -1613,13 +2102,23 @@
     loadLevels();
     loadAHBot();
     loadParams();
-    document.querySelector('#view-cmds').addEventListener('click', (ev) => {
+    bindGM();
+    document.querySelector('#view-gm').addEventListener('click', async (ev) => {
       const c = ev.target.closest('code.cmd');
-      if (!c || !navigator.clipboard) return;
-      navigator.clipboard.writeText(c.textContent.split('  /  ')[0]).then(() => {
-        c.classList.add('copied');
-        setTimeout(() => c.classList.remove('copied'), 800);
-      }, () => {});
+      if (!c) return;
+      const text = c.textContent.split('  /  ')[0].trim();
+      const ok = await copyText(text);
+      if (!ok) return;
+      c.classList.add('copied');
+      // 给个可见反馈：原来的短暂变色太不明显,顺便显示「已复制」
+      let tip = c.querySelector('.cmd-copied');
+      if (!tip) { tip = el('span', 'cmd-copied', '已复制 ✓'); c.appendChild(tip); }
+      tip.hidden = false;
+      clearTimeout(c._copyTimer);
+      c._copyTimer = setTimeout(() => {
+        c.classList.remove('copied');
+        if (tip) tip.hidden = true;
+      }, 1200);
     });
 
     // 标签页隐藏时暂停轮询，回来立即补一轮

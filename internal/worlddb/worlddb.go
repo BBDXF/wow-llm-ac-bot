@@ -1,8 +1,11 @@
 // Package worlddb provides read-only lookups against AzerothCore's
-// acore_world database (quest_template, item_template, ...). This is a
-// direct DB connection, NOT routed through mod-llm-bridge/WebSocket -- see
-// docs/design.md section 6.2 gap 2 for why static game knowledge queries
-// are deliberately kept off the AC bridge.
+// acore_world database (quest_template, item_template, ...) and the
+// acore_characters/acore_auth databases (online players, character search
+// for the GM tool page). This is a direct DB connection, NOT routed through
+// mod-llm-bridge/WebSocket -- see docs/design.md section 6.2 gap 2 for why
+// static game knowledge queries are deliberately kept off the AC bridge.
+// The connection is SELECT-only: game state changes go through the
+// worldserver console (internal/botctl), never through this package.
 package worlddb
 
 import (
@@ -55,17 +58,20 @@ type Item struct {
 	Entry       uint32 `json:"entry"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
+	Stackable   int    `json:"stackable"`
+	MaxCount    int    `json:"maxcount"`
 }
 
 // LookupItem returns the item with the given entry id, or sql.ErrNoRows if
-// it doesn't exist.
+// it doesn't exist. Stackable defaults to 1 and MaxCount to 0 (unlimited)
+// when the columns are NULL, matching how the core treats them.
 func (d *DB) LookupItem(ctx context.Context, entry uint32) (Item, error) {
 	row := d.sql.QueryRowContext(ctx,
-		`SELECT entry, name, description FROM item_template WHERE entry = ?`,
+		`SELECT entry, name, description, COALESCE(stackable, 1), COALESCE(maxcount, 0) FROM item_template WHERE entry = ?`,
 		entry,
 	)
 	var it Item
-	if err := row.Scan(&it.Entry, &it.Name, &it.Description); err != nil {
+	if err := row.Scan(&it.Entry, &it.Name, &it.Description, &it.Stackable, &it.MaxCount); err != nil {
 		return Item{}, err
 	}
 	return it, nil
@@ -166,4 +172,65 @@ func (d *DB) NameTaken(ctx context.Context, name string, guid uint32) (bool, err
 	err := d.sql.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM acore_characters.characters WHERE name = ? AND guid <> ?`, name, guid).Scan(&n)
 	return n > 0, err
+}
+
+// PlayerCharacter is one real (non-bot) character shown in the GM tool page.
+// Money is in copper (1 gold = 10000 copper).
+type PlayerCharacter struct {
+	Guid    uint32 `json:"guid"`
+	Name    string `json:"name"`
+	Account string `json:"account"`
+	Level   int    `json:"level"`
+	Money   uint32 `json:"money"`
+	Online  bool   `json:"online"`
+	Class   int    `json:"class"`
+	Race    int    `json:"race"`
+}
+
+const playerCharacterCols = `SELECT c.guid, c.name, a.username, c.level, c.money, c.online, c.class, c.race
+		 FROM acore_characters.characters c
+		 JOIN acore_auth.account a ON a.id = c.account`
+
+func scanPlayerCharacter(sc interface{ Scan(...any) error }) (PlayerCharacter, error) {
+	var p PlayerCharacter
+	var online int
+	if err := sc.Scan(&p.Guid, &p.Name, &p.Account, &p.Level, &p.Money, &online, &p.Class, &p.Race); err != nil {
+		return PlayerCharacter{}, err
+	}
+	p.Online = online != 0
+	return p, nil
+}
+
+// SearchPlayerCharacters finds up to 20 real characters whose name or
+// account contains q (online first, then highest level). Accounts RNDBOT*
+// (random bots) and AHBOT (auction house bot) are excluded.
+func (d *DB) SearchPlayerCharacters(ctx context.Context, q string) ([]PlayerCharacter, error) {
+	rows, err := d.sql.QueryContext(ctx,
+		playerCharacterCols+`
+		 WHERE a.username NOT LIKE 'RNDBOT%' AND a.username <> ? AND (c.name LIKE ? OR a.username LIKE ?)
+		 ORDER BY c.online DESC, c.level DESC, c.name LIMIT 20`,
+		AHBotAccount, "%"+q+"%", "%"+q+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []PlayerCharacter{}
+	for rows.Next() {
+		p, err := scanPlayerCharacter(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// FindPlayerCharacter returns the real character with exactly the given
+// name, or sql.ErrNoRows if it does not exist (or is a bot).
+func (d *DB) FindPlayerCharacter(ctx context.Context, name string) (PlayerCharacter, error) {
+	row := d.sql.QueryRowContext(ctx,
+		playerCharacterCols+`
+		 WHERE c.name = ? AND a.username NOT LIKE 'RNDBOT%' AND a.username <> ? LIMIT 1`,
+		name, AHBotAccount)
+	return scanPlayerCharacter(row)
 }

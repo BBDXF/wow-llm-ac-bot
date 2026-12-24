@@ -55,6 +55,7 @@ type Server struct {
 	lines   *eventlog.Lines
 	status  func() map[string]any
 	players func(ctx context.Context) (any, error)
+	gmAPI   *GMAPI
 }
 
 // SetLines provides the captured gateway log output served at /api/logs.

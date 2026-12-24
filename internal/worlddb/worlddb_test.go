@@ -52,9 +52,9 @@ func TestLookupQuestNotFound(t *testing.T) {
 func TestLookupItemFound(t *testing.T) {
 	d, mock := newMock(t)
 
-	rows := sqlmock.NewRows([]string{"entry", "name", "description"}).
-		AddRow(6948, "Hearthstone", "")
-	mock.ExpectQuery("SELECT entry, name, description FROM item_template").
+	rows := sqlmock.NewRows([]string{"entry", "name", "description", "stackable", "maxcount"}).
+		AddRow(6948, "Hearthstone", "", 1, 0)
+	mock.ExpectQuery(`SELECT entry, name, description, COALESCE\(stackable, 1\), COALESCE\(maxcount, 0\) FROM item_template`).
 		WithArgs(uint32(6948)).
 		WillReturnRows(rows)
 
@@ -110,5 +110,74 @@ func TestRealAvgLevelExcludesBotsAndAHBotByAccount(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestSearchPlayerCharacters(t *testing.T) {
+	d, mock := newMock(t)
+
+	rows := sqlmock.NewRows([]string{"guid", "name", "username", "level", "money", "online", "class", "race"}).
+		AddRow(2000001, "小德之神", "PLAYER2", 6, 1057, 1, 3, 10).
+		AddRow(1004, "Hello", "PLAYER1", 3, 201, 0, 1, 1)
+	mock.ExpectQuery(`SELECT c\.guid, c\.name, a\.username, c\.level, c\.money, c\.online, c\.class, c\.race.*WHERE a\.username NOT LIKE 'RNDBOT%' AND a\.username <> \? AND \(c\.name LIKE \? OR a\.username LIKE \?\).*LIMIT 20`).
+		WithArgs(AHBotAccount, "%小德%", "%小德%").
+		WillReturnRows(rows)
+
+	list, err := d.SearchPlayerCharacters(context.Background(), "小德")
+	if err != nil {
+		t.Fatalf("SearchPlayerCharacters: %v", err)
+	}
+	if len(list) != 2 || list[0].Name != "小德之神" || !list[0].Online || list[0].Money != 1057 || list[1].Online {
+		t.Fatalf("unexpected characters: %+v", list)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatalf("expectations: %v", err)
+	}
+}
+
+func TestSearchPlayerCharactersEmpty(t *testing.T) {
+	d, mock := newMock(t)
+
+	mock.ExpectQuery(`SELECT c\.guid, c\.name, a\.username`).
+		WithArgs(AHBotAccount, "%x%", "%x%").
+		WillReturnRows(sqlmock.NewRows([]string{"guid", "name", "username", "level", "money", "online", "class", "race"}))
+
+	list, err := d.SearchPlayerCharacters(context.Background(), "x")
+	if err != nil {
+		t.Fatalf("SearchPlayerCharacters: %v", err)
+	}
+	if list == nil || len(list) != 0 {
+		t.Fatalf("expected non-nil empty slice, got %#v", list)
+	}
+}
+
+func TestFindPlayerCharacter(t *testing.T) {
+	d, mock := newMock(t)
+
+	rows := sqlmock.NewRows([]string{"guid", "name", "username", "level", "money", "online", "class", "race"}).
+		AddRow(2000001, "小德之神", "PLAYER2", 6, 1057, 1, 3, 10)
+	mock.ExpectQuery(`SELECT c\.guid, c\.name, a\.username.*WHERE c\.name = \? AND a\.username NOT LIKE 'RNDBOT%' AND a\.username <> \? LIMIT 1`).
+		WithArgs("小德之神", AHBotAccount).
+		WillReturnRows(rows)
+
+	ch, err := d.FindPlayerCharacter(context.Background(), "小德之神")
+	if err != nil {
+		t.Fatalf("FindPlayerCharacter: %v", err)
+	}
+	if ch.Guid != 2000001 || ch.Account != "PLAYER2" || !ch.Online {
+		t.Fatalf("unexpected character: %+v", ch)
+	}
+}
+
+func TestFindPlayerCharacterNotFound(t *testing.T) {
+	d, mock := newMock(t)
+
+	mock.ExpectQuery(`SELECT c\.guid, c\.name, a\.username`).
+		WithArgs("Nobody", AHBotAccount).
+		WillReturnRows(sqlmock.NewRows([]string{"guid", "name", "username", "level", "money", "online", "class", "race"}))
+
+	_, err := d.FindPlayerCharacter(context.Background(), "Nobody")
+	if err != sql.ErrNoRows {
+		t.Fatalf("expected sql.ErrNoRows, got %v", err)
 	}
 }

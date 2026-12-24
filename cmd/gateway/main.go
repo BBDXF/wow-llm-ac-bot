@@ -229,6 +229,19 @@ func main() {
 			webuiSrv.SetGameParams(path)
 		}
 		if worldDB != nil {
+			gm := webui.GMAPI{
+				SearchCharacters: worldDB.SearchPlayerCharacters,
+				FindCharacter:    worldDB.FindPlayerCharacter,
+				LookupItem:       worldDB.LookupItem,
+			}
+			if console := os.Getenv("WOW_AC_CONSOLE"); console != "" {
+				gm.Run = func(ctx context.Context, line string) error {
+					return botctl.Console{Path: console}.Run(ctx, line)
+				}
+			}
+			webuiSrv.SetGM(gm)
+		}
+		if worldDB != nil {
 			api := webui.BotNamesAPI{
 				List:      func(ctx context.Context) (any, error) { return worldDB.BotChars(ctx) },
 				NameTaken: worldDB.NameTaken,
