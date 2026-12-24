@@ -243,6 +243,8 @@ ensure_ahbot() {
     guid="$(mysql_q "SELECT guid FROM acore_characters.characters WHERE account=$acc LIMIT 1")"
     [ -n "$guid" ] && break
     mysql_q "INSERT IGNORE INTO acore_characters.characters (account,name,race,class,gender,level,taximask,innTriggerId) VALUES ($acc,'Ahbot',1,1,0,1,'',0)" >/dev/null
+    guid="$(mysql_q "SELECT guid FROM acore_characters.characters WHERE account=$acc LIMIT 1")"
+    [ -n "$guid" ] && break
     sleep 2
   done
   [ -n "$guid" ] || { echo "[init] could not create the auction house character" >&2; return 0; }
