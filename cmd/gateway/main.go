@@ -216,6 +216,12 @@ func main() {
 		if lm := newLevelMgr(worldDB); lm != nil {
 			webuiSrv.SetLevels(webui.LevelsAPI{Preview: lm.Preview, Apply: lm.Apply, Last: lm.Last})
 		}
+		if console, guidFile := os.Getenv("WOW_AC_CONSOLE"), os.Getenv("WOW_AHBOT_GUID_FILE"); console != "" && guidFile != "" {
+			webuiSrv.SetAHBot(webui.AHBotAPI{
+				Run:      func(ctx context.Context, line string) error { return botctl.Console{Path: console}.Run(ctx, line) },
+				GUIDFile: guidFile,
+			})
+		}
 		if path := os.Getenv("WOW_GAMEPARAMS"); path != "" {
 			webuiSrv.SetGameParams(path)
 		}

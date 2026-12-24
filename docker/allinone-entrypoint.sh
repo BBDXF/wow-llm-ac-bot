@@ -67,6 +67,7 @@ set_conf EnableAutoTradeOnItemMention "${WOW_AUTO_TRADE:-1}"
 # the stock value stays otherwise); values must be plain numbers. Rewritten on
 # every start. See deploy/deploy.md.
 is_num() { case "$1" in ''|*[!0-9.]*) return 1;; esac; }
+set_ah() { sed -i -E "s|^AuctionHouseBot\.$1[[:space:]]*=.*|AuctionHouseBot.$1 = $2|" etc/modules/mod_ahbot.conf; }
 set_world() { sed -i -E "s|^$1[[:space:]]*=.*|$1 = $2|" etc/worldserver.conf; }
 # knob VAR playerbots|world KEY...  (world: several keys may share one variable)
 knob() {
@@ -74,7 +75,11 @@ knob() {
   v="${!var:-}"; [ -n "$v" ] || return 0
   is_num "$v" || { echo "[allinone] ignoring $var='$v' (not a number)" >&2; return 0; }
   for k in "$@"; do
-    if [ "$file" = world ]; then set_world "$k" "$v"; else set_conf "$k" "$v"; fi
+    case "$file" in
+      world) set_world "$k" "$v" ;;
+      ahbot) set_ah "$k" "$v" ;;
+      *) set_conf "$k" "$v" ;;
+    esac
   done
   echo "[allinone] $var=$v applied to $*"
 }
@@ -110,6 +115,30 @@ knob WOW_INSTANCE_IGNORE_LEVEL world Instance.IgnoreLevel
 knob WOW_INSTANCE_IGNORE_RAID world Instance.IgnoreRaid
 knob WOW_INSTANCE_RESET_RATE world Rate.InstanceResetTime
 knob WOW_DEATH_DURABILITY world DurabilityLoss.OnDeath
+# Auction-house bot (mod-ah-bot-plus): on by default. Its character is created
+# once by the first-start job below; its guid is remembered in /config so later
+# starts already have it in the config. Needs the module's config file.
+export WOW_AHBOT_GUID_FILE=/config/ahbot-guid
+if [ -f etc/modules/mod_ahbot.conf ]; then
+  ahb_bool() {  # VAR KEY [default 1]: 0/1 -> false/true
+    local v="${!1:-${3:-1}}"
+    case "$v" in 0) set_ah "$2" false ;; 1) set_ah "$2" true ;; *) echo "[allinone] ignoring $1='$v'" >&2 ;; esac
+  }
+  ahb_bool WOW_AHBOT_SELLER EnableSeller
+  ahb_bool WOW_AHBOT_BUYER Buyer.Enabled
+  ahb_bool WOW_AHBOT_BID_PLAYERS Buyer.BidAgainstPlayers 0
+  WOW_AHBOT_MAX_ITEMS="${WOW_AHBOT_MAX_ITEMS:-3000}"
+  knob WOW_AHBOT_MAX_ITEMS ahbot Alliance.MinItems Alliance.MaxItems Horde.MinItems Horde.MaxItems Neutral.MinItems Neutral.MaxItems
+  knob WOW_AHBOT_ITEMS_PER_CYCLE ahbot ItemsPerCycle
+  knob WOW_AHBOT_CYCLE_MINUTES ahbot MinutesBetweenSellCycle
+  knob WOW_AHBOT_MAX_BUYOUT ahbot MaxBuyoutPriceInCopper
+  knob WOW_AHBOT_BUY_CANDIDATES ahbot Buyer.BuyCandidatesPerBuyCycle
+  knob WOW_AHBOT_BUY_PRICE ahbot Buyer.AcceptablePriceModifier
+  knob WOW_AHBOT_PRICE_MULT ahbot PriceMultiplier.Category.Consumable PriceMultiplier.Category.Container PriceMultiplier.Category.Weapon PriceMultiplier.Category.Gem PriceMultiplier.Category.Armor PriceMultiplier.Category.Reagent PriceMultiplier.Category.Projectile PriceMultiplier.Category.TradeGood PriceMultiplier.Category.Generic PriceMultiplier.Category.Recipe PriceMultiplier.Category.Quiver PriceMultiplier.Category.Quest PriceMultiplier.Category.Key PriceMultiplier.Category.Misc PriceMultiplier.Category.Glyph
+  if [ -s "$WOW_AHBOT_GUID_FILE" ] && is_num "$(cat "$WOW_AHBOT_GUID_FILE")"; then
+    set_ah GUIDs "$(cat "$WOW_AHBOT_GUID_FILE")"
+  fi
+fi
 knob WOW_MAP_THREADS world MapUpdate.Threads
 knob WOW_WARDEN world Warden.Enabled
 knob WOW_BOT_XP_RATE playerbots RandomBotXPRate
@@ -192,6 +221,38 @@ ensure_account() {  # name password [gmlevel]
   fi
 }
 
+# The auction-house bot needs its own account and one character that is NOT a
+# playerbots bot (a bot character crashes the module). Created once, straight
+# in the database; fixed high guid so it never collides with generated ones.
+ensure_ahbot() {
+  [ -f etc/modules/mod_ahbot.conf ] || return 0
+  [ "${WOW_AHBOT_SELLER:-1}" = 0 ] && [ "${WOW_AHBOT_BUYER:-1}" = 0 ] && return 0
+  local pass acc guid want="${WOW_AHBOT_GUID:-2000000}"
+  is_num "$want" || want=2000000
+  pass="$(head -c 64 /dev/urandom | tr -dc 'A-Za-z0-9' | head -c 16)"
+  [ "${#pass}" -ge 8 ] || pass="Ahb0tPass2026x"
+  ensure_account ahbot "$pass"
+  for _ in $(seq 1 60); do
+    acc="$(mysql_q "SELECT id FROM acore_auth.account WHERE username='AHBOT'")"
+    [ -n "$acc" ] && break
+    sleep 2
+  done
+  [ -n "$acc" ] || { echo "[init] ahbot account missing, auction house bot not set up" >&2; return 0; }
+  for _ in $(seq 1 30); do
+    guid="$(mysql_q "SELECT guid FROM acore_characters.characters WHERE account=$acc LIMIT 1")"
+    [ -n "$guid" ] && break
+    mysql_q "INSERT IGNORE INTO acore_characters.characters (guid,account,name,race,class,gender,level,taximask,innTriggerId) VALUES ($want,$acc,'Ahbot',1,1,0,1,'',0)" >/dev/null
+    sleep 2
+  done
+  [ -n "$guid" ] || { echo "[init] could not create the auction house character" >&2; return 0; }
+  if [ "$(cat "$WOW_AHBOT_GUID_FILE" 2>/dev/null)" != "$guid" ]; then
+    echo "$guid" > "$WOW_AHBOT_GUID_FILE"
+    set_ah GUIDs "$guid"
+    echo "ahbot reload" >&3
+    echo "[init] auction house bot character $guid ready"
+  fi
+}
+
 (
   for _ in $(seq 1 600); do
     sleep 1
@@ -200,6 +261,7 @@ ensure_account() {  # name password [gmlevel]
   IFS=',' read -ra players <<< "$PLAYER_ACCOUNTS"
   for acct in "${players[@]}"; do ensure_account "${acct// /}" "$ACCOUNT_PASSWORD"; done
   ensure_account "$GM_ACCOUNT" "$GM_PASSWORD" 3
+  ensure_ahbot
 ) &
 
 # Keep the game logs from growing without bound (e.g. a looping playerbots

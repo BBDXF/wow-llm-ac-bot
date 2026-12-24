@@ -31,6 +31,7 @@ const (
 	DropGroup     = "掉落与金币"
 	CreatureGroup = "怪物与刷新"
 	DeathGroup    = "副本与死亡"
+	AuctionGroup  = "拍卖行"
 	BotGroup      = "bot"
 	ServerGroup   = "服务器"
 )
@@ -73,6 +74,17 @@ var Params = []Param{
 	{"WOW_INSTANCE_IGNORE_RAID", DeathGroup, "进团队副本忽略团队要求", "1 = 开启(可以单人或小队进),默认 0", 0, 1, true},
 	{"WOW_INSTANCE_RESET_RATE", DeathGroup, "副本重置时间倍率", "小于 1 重置更快,默认 1", 0.1, 10, false},
 	{"WOW_DEATH_DURABILITY", DeathGroup, "死亡掉耐久(%)", "默认 10,0 = 不掉", 0, 100, true},
+
+	{"WOW_AHBOT_SELLER", AuctionGroup, "拍卖行机器人上架", "1 = 开启(默认):机器人往三个拍卖行挂物品,装满要几个小时", 0, 1, true},
+	{"WOW_AHBOT_BUYER", AuctionGroup, "拍卖行机器人收购", "1 = 开启(默认):机器人会买走玩家挂的物品,玩家卖东西有人接手", 0, 1, true},
+	{"WOW_AHBOT_MAX_ITEMS", AuctionGroup, "每个拍卖行的物品数", "默认 3000(插件原版 15000,越多越占数据库)", 100, 15000, true},
+	{"WOW_AHBOT_ITEMS_PER_CYCLE", AuctionGroup, "每轮上架数量", "默认 150", 10, 1000, true},
+	{"WOW_AHBOT_CYCLE_MINUTES", AuctionGroup, "上架间隔(分钟)", "默认 1", 1, 60, true},
+	{"WOW_AHBOT_PRICE_MULT", AuctionGroup, "价格倍率(全部类别)", "在默认定价上再乘,默认 1。定价基准是物品的商店卖价", 0.1, 10, false},
+	{"WOW_AHBOT_MAX_BUYOUT", AuctionGroup, "一口价上限(铜币)", "默认 1000000000(10 万金)", 10000, 2000000000, true},
+	{"WOW_AHBOT_BUY_CANDIDATES", AuctionGroup, "每轮考虑收购的物品数", "默认 1", 1, 20, true},
+	{"WOW_AHBOT_BUY_PRICE", AuctionGroup, "收购价格系数", "愿意付的价格 = 机器人估价 × 这个值,默认 1", 0.1, 3, false},
+	{"WOW_AHBOT_BID_PLAYERS", AuctionGroup, "对玩家的物品竞价", "1 = 机器人也会竞价玩家挂的物品,默认 0", 0, 1, true},
 
 	{"WOW_RANDOM_BOTS", BotGroup, "随机 bot 数量", "默认 60(playerbots 原版 500)。越多越吃 CPU 和内存", 0, 500, true},
 	{"WOW_BOT_XP_RATE", BotGroup, "bot 额外经验倍率", "在服务器经验倍率基础上再乘,默认 1", 0, 10, false},

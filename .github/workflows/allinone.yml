@@ -62,6 +62,14 @@ jobs:
           done
           echo "gm level: $gm"
           test "$gm" = "3" || { echo "GM account does not have level 3"; exit 1; }
+          # the auction-house bot: dedicated account + one character, config pointing at it
+          for i in $(seq 1 60); do
+            n=$(q "SELECT COUNT(*) FROM acore_characters.characters c JOIN acore_auth.account a ON a.id=c.account WHERE a.username='AHBOT'")
+            [ "$n" = "1" ] && break; sleep 2
+          done
+          test "$n" = "1" || { echo "auction house bot character was not created"; exit 1; }
+          docker exec stack grep -E '^AuctionHouseBot\.(EnableSeller|Buyer\.Enabled|GUIDs|Alliance\.MaxItems) ' etc/modules/mod_ahbot.conf
+          docker exec stack grep -qE '^AuctionHouseBot\.GUIDs = [1-9][0-9]*$' etc/modules/mod_ahbot.conf || { echo "ahbot GUIDs not set"; exit 1; }
           # random bots default to 60
           docker exec stack grep -E '^Playerbots\.(Min|Max)RandomBots' etc/modules/playerbots.conf
           test "$(docker exec stack grep -cE '^Playerbots\.(Min|Max)RandomBots = 60$' etc/modules/playerbots.conf)" = "2" || { echo "random bots not set to 60"; exit 1; }

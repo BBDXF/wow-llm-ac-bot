@@ -90,7 +90,7 @@ func (d *DB) OnlinePlayers(ctx context.Context) ([]Player, error) {
 		`SELECT a.username, c.name, c.level, c.class, c.race, c.map, c.zone
 		 FROM acore_characters.characters c
 		 JOIN acore_auth.account a ON a.id = c.account
-		 WHERE c.online = 1 AND a.username NOT LIKE 'RNDBOT%'
+		 WHERE c.online = 1 AND a.username NOT LIKE 'RNDBOT%' AND a.username <> 'AHBOT'
 		 ORDER BY c.name LIMIT 200`)
 	if err != nil {
 		return nil, err
@@ -113,7 +113,7 @@ func (d *DB) OnlinePlayers(ctx context.Context) ([]Player, error) {
 func (d *DB) RealAvgLevel(ctx context.Context) (avg float64, n int, err error) {
 	const q = `SELECT COALESCE(AVG(c.level), 0), COUNT(*)
 		 FROM acore_characters.characters c JOIN acore_auth.account a ON a.id = c.account
-		 WHERE a.username NOT LIKE 'RNDBOT%%' %s`
+		 WHERE a.username NOT LIKE 'RNDBOT%%' AND a.username <> 'AHBOT' %s`
 	if err = d.sql.QueryRowContext(ctx, fmt.Sprintf(q, "AND c.online = 1")).Scan(&avg, &n); err != nil || n > 0 {
 		return avg, n, err
 	}

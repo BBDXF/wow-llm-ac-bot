@@ -52,7 +52,7 @@ func TestEntrypointKnobsMatch(t *testing.T) {
 	inScript := map[string]bool{}
 	for _, l := range strings.Split(string(data), "\n") {
 		f := strings.Fields(l)
-		if len(f) >= 4 && f[0] == "knob" {
+		if len(f) >= 4 && f[0] == "knob" || len(f) >= 3 && f[0] == "ahb_bool" {
 			inScript[f[1]] = true
 		}
 	}
