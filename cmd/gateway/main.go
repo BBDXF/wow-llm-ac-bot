@@ -53,6 +53,9 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "levels" {
 		os.Exit(runLevels())
 	}
+	if len(os.Args) > 1 && os.Args[1] == "init-ahbot" {
+		os.Exit(runAHBotInit())
+	}
 	configPath := flag.String("config", "", "path to config.yaml (optional; built-in defaults are used if omitted)")
 	flag.Parse()
 

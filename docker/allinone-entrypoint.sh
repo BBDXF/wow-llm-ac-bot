@@ -193,6 +193,46 @@ apply_levels() {
   ) &
 }
 
+# Create the auction-house bot's account and character once, BEFORE
+# worldserver starts (only while /config/ahbot-guid is not set yet).
+# AzerothCore's characters.guid is not AUTO_INCREMENT: worldserver seeds its
+# character-guid generator from max(characters.guid)+1 at startup, and normal
+# character creation takes the next value from that generator. Inserting the
+# Ahbot character while worldserver is stopped keeps it on the ordinary guid
+# sequence; pinning a high guid (was 2000000) made every later new character
+# start above it. The gateway subcommand creates the AHBOT account with AC's
+# SRP6 verifier and the character with the normal next guid.
+init_ahbot_if_needed() {
+  [ -f etc/modules/mod_ahbot.conf ] || return 0
+  [ "${WOW_AHBOT_SELLER:-1}" = 0 ] && [ "${WOW_AHBOT_BUYER:-1}" = 0 ] && return 0
+  if [ -s "$WOW_AHBOT_GUID_FILE" ] && is_num "$(cat "$WOW_AHBOT_GUID_FILE" 2>/dev/null)"; then return 0; fi
+  echo "[init] creating auction house bot account and character"
+  ./start-server.sh mysqld_only &>/tmp/mysqld-ahbot-init.log &
+  local pid=$! guid
+  for _ in $(seq 1 120); do [ -S /tmp/mysql_acore.sock ] && break; sleep 1; done
+  sleep 2
+  guid=""
+  for _ in $(seq 1 30); do
+    guid="$(./gateway init-ahbot 2>>/tmp/mysqld-ahbot-init.log | tail -1)"
+    case "$guid" in ''|*[!0-9]*|0) ;; *) break ;; esac
+    sleep 1
+  done
+  if [ -n "$guid" ] && [ "$guid" != 0 ]; then
+    echo "$guid" > "$WOW_AHBOT_GUID_FILE"
+    set_ah GUIDs "$guid"
+    echo "[init] auction house bot character $guid created"
+  else
+    echo "[init] WARNING: auction house bot init failed (see /tmp/mysqld-ahbot-init.log)" >&2
+  fi
+  kill "$(pgrep -f 'mysql/bin/mysqld' | head -1)" 2>/dev/null
+  wait "$pid" 2>/dev/null
+  for _ in $(seq 1 60); do
+    [ -S /tmp/mysql_acore.sock ] || pgrep -f mysql/bin/mysqld >/dev/null || break
+    sleep 1
+  done
+}
+init_ahbot_if_needed
+
 start_ac() { ./docker-entrypoint.sh < "$CONSOLE" & ac=$!; apply_levels; }
 start_ac
 
@@ -222,10 +262,11 @@ ensure_account() {  # name password [gmlevel]
 }
 
 # The auction-house bot needs its own account and one character that is NOT a
-# playerbots bot (a bot character crashes the module). Created once, straight
-# in the database; the guid comes from AUTO_INCREMENT (do not pin a high guid:
-# that bumps the table's AUTO_INCREMENT and pushes every later character, e.g.
-# a player's, up past it).
+# playerbots bot (a bot character crashes the module). init_ahbot_if_needed
+# above normally creates both before worldserver starts; this background job
+# is the fallback for databases upgraded from older images (account/character
+# already there) and just keeps /config/ahbot-guid + the module config in sync
+# with the guid actually stored in the database.
 ensure_ahbot() {
   [ -f etc/modules/mod_ahbot.conf ] || return 0
   [ "${WOW_AHBOT_SELLER:-1}" = 0 ] && [ "${WOW_AHBOT_BUYER:-1}" = 0 ] && return 0
@@ -240,14 +281,11 @@ ensure_ahbot() {
   done
   [ -n "$acc" ] || { echo "[init] ahbot account missing, auction house bot not set up" >&2; return 0; }
   for _ in $(seq 1 30); do
-    guid="$(mysql_q "SELECT guid FROM acore_characters.characters WHERE account=$acc LIMIT 1")"
-    [ -n "$guid" ] && break
-    mysql_q "INSERT IGNORE INTO acore_characters.characters (account,name,race,class,gender,level,taximask,innTriggerId) VALUES ($acc,'Ahbot',1,1,0,1,'',0)" >/dev/null
-    guid="$(mysql_q "SELECT guid FROM acore_characters.characters WHERE account=$acc LIMIT 1")"
+    guid="$(mysql_q "SELECT guid FROM acore_characters.characters WHERE account=$acc AND guid > 0 ORDER BY guid LIMIT 1")"
     [ -n "$guid" ] && break
     sleep 2
   done
-  [ -n "$guid" ] || { echo "[init] could not create the auction house character" >&2; return 0; }
+  [ -n "$guid" ] || { echo "[init] auction house bot character missing (pre-start init failed?)" >&2; return 0; }
   if [ "$(cat "$WOW_AHBOT_GUID_FILE" 2>/dev/null)" != "$guid" ]; then
     echo "$guid" > "$WOW_AHBOT_GUID_FILE"
     set_ah GUIDs "$guid"
