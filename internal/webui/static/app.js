@@ -1139,6 +1139,36 @@
     } catch (_) { /* 不支持:面板保持隐藏 */ }
   }
 
+  // ---------- 拍卖行机器人(仅一键镜像) ----------
+  async function loadAHBot() {
+    try {
+      const res = await fetch('/api/ahbot');
+      const d = await res.json(); // 非一键镜像没有这个接口,返回的是页面,解析失败
+      if (typeof d.ready !== 'boolean') throw new Error('n/a');
+      $('#ahPanel').hidden = false;
+      $('#ahInfo').textContent = d.ready
+        ? '拍卖行角色已就绪(guid ' + d.guid + ')。'
+        : '拍卖行角色还没创建:首次启动后几十秒内会自动创建;如果一直没有,看容器日志里 [init] 开头的行。';
+      syncSettingsNav();
+    } catch (_) { /* 不支持:面板保持隐藏 */ }
+  }
+
+  function bindAHBot() {
+    const call = async (action, confirmText) => {
+      if (confirmText && !confirm(confirmText)) return;
+      const msg = $('#ahMsg');
+      msg.textContent = '提交中…';
+      try {
+        const res = await fetch('/api/ahbot/' + action, { method: 'POST' });
+        if (!res.ok) throw new Error((await res.text()).trim() || 'HTTP ' + res.status);
+        msg.textContent = '已发送。';
+      } catch (err) { msg.textContent = '失败:' + (err.message || err); }
+    };
+    $('#ahUpdate').addEventListener('click', () => call('update'));
+    $('#ahReload').addEventListener('click', () => call('reload'));
+    $('#ahEmpty').addEventListener('click', () => call('empty', '清空机器人挂的所有拍卖?(只清机器人的,玩家挂的不受影响;之后会按设置重新上架)'));
+  }
+
   // ---------- 游戏参数(分组渲染 / 逐行改动跟踪 / 吸底保存条) ----------
   const PARAM_GROUP_ORDER = ['经验与成长', '掉落与金币', '怪物与刷新', '副本与死亡', 'bot', '服务器'];
   let paramsSaved = {};   // env -> 已保存的值('' = 默认)
@@ -1467,6 +1497,7 @@
     if (name === 'settings') {
       loadRestart();
       loadLevels();
+      loadAHBot();
       loadParams();
       showSettingsSection(sec || state.settingsSec || 'basic');
     }
@@ -1507,8 +1538,10 @@
     bindNames();
     bindRestart();
     bindLevelsParams();
+    bindAHBot();
     loadRestart();
     loadLevels();
+    loadAHBot();
     loadParams();
     document.querySelector('#view-cmds').addEventListener('click', (ev) => {
       const c = ev.target.closest('code.cmd');

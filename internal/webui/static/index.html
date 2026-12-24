@@ -271,6 +271,7 @@
           <span class="snav-label">游戏参数</span>
           <!-- 各组按钮由 app.js 按 /api/gameparams 的 group 填入 -->
         </div>
+        <button class="snav-item" data-sec="ahbot" data-panel="ahPanel" type="button" hidden>拍卖行机器人</button>
         <button class="snav-item" data-sec="restart" data-panel="restartPanel" type="button" hidden>延后重启</button>
         <button class="snav-item" data-sec="fullcfg" type="button">完整配置（只读）</button>
       </nav>
@@ -318,6 +319,22 @@
           <div class="olist">
             <div class="cmdrow"><span id="levelInfo" class="cmddesc">读取中…</span></div>
             <div class="cmdrow"><button class="btn" id="levelApply" type="button">按当前真人等级重新分配 bot 等级</button><span id="levelMsg" class="hint"></span></div>
+          </div>
+        </section>
+
+        <section class="setsec" data-sec="ahbot" id="ahPanel" hidden>
+          <div class="setsec-head">
+            <h2>拍卖行机器人</h2>
+            <p class="note">一键镜像默认开启:首次启动会建一个专用账号 ahbot 和一个角色,机器人往拍卖行挂物品、收购玩家挂的物品。装满要几个小时。开关、数量、价格等在「游戏参数 → 拍卖行」里改(重启游戏服务器后生效);下面的按钮立即对运行中的服务器生效。</p>
+          </div>
+          <div class="olist">
+            <div class="cmdrow"><span id="ahInfo" class="cmddesc">读取中…</span></div>
+            <div class="cmdrow">
+              <button class="btn" id="ahUpdate" type="button">立即上架一轮</button>
+              <button class="btn btn-ghost" id="ahReload" type="button">重读配置</button>
+              <button class="btn btn-ghost" id="ahEmpty" type="button">清空机器人的拍卖</button>
+              <span id="ahMsg" class="hint"></span>
+            </div>
           </div>
         </section>
 
