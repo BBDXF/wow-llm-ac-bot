@@ -34,6 +34,11 @@
 
   const CHANNEL_LABEL = { whisper: '悄悄话', party: '队伍', say: '普通说话', ambient: '环境' };
 
+  // 真人说话 = 玩家悄悄话/队伍发言；ambient_in 是环境事件，视觉上更安静
+  const HUMAN_KINDS = new Set(['chat_in', 'party_in']);
+  // 「只看对话」开关的 localStorage 键（'1' = 开）
+  const CONV_DIALOG_KEY = 'wow-llm-conv-dialogonly';
+
   const CLASS_NAMES = {
     1: '战士', 2: '圣骑士', 3: '猎人', 4: '潜行者', 5: '牧师',
     6: '死亡骑士', 7: '萨满祭司', 8: '法师', 9: '术士', 11: '德鲁伊',
@@ -130,7 +135,11 @@
     pollError: false,
     lastStatus: null,
     // 对话过滤
-    conv: { q: '', bot: '', channel: '', groups: { human: true, reply: true, process: true, silent: true, error: true, system: true } },
+    conv: {
+      q: '', bot: '', channel: '',
+      dialogOnly: convDialogPref(),   // 只看对话（玩家消息 + bot 回复）
+      groups: { human: true, reply: true, process: true, silent: true, error: true, system: true },
+    },
     logFilter: '',
     logPaused: false,
     settingsSec: 'basic',   // 设置页当前分组（可能是 'params:组名'，加载完成前允许指向还没出现的小节）
@@ -350,9 +359,13 @@
     session_reset: ['重置', 'sys'], trade_decision: ['交易', 'sys'],
   };
 
+  function convDialogPref() {
+    try { return localStorage.getItem(CONV_DIALOG_KEY) === '1'; } catch (_) { return false; }
+  }
+
   function convFiltersActive() {
     const c = state.conv;
-    return c.q !== '' || c.bot !== '' || c.channel !== '' ||
+    return c.q !== '' || c.bot !== '' || c.channel !== '' || c.dialogOnly ||
       Object.values(c.groups).some((v) => !v);
   }
 
@@ -448,39 +461,82 @@
     filtered: ['过滤', 'skip'], cooldown_skip: ['冷却', 'skip'],
   };
 
+  // 展开后正文里的聊天气泡（玩家 / bot 各一种）
+  function convBubble(e, cls) {
+    const wrap = el('div', 'cb ' + cls);
+    const name = cls === 'cb-human' ? (e.from || '?') : (e.botName || 'bot ' + e.botGuid);
+    wrap.append(el('div', 'cb-name', name));
+    wrap.append(el('div', 'cb-text', e.text || ''));
+    return wrap;
+  }
+
+  // 摘要行：真人开场时拼成小对话转录「玩家名: 内容  ⇒  bot名: 回复」，
+  // 否则退回原来的单行文案（过滤/环境/错误等）。
+  function transcriptSpans(human, say) {
+    const text = el('span', 'ln-text');
+    const botName = say ? (say.botName || 'bot ' + say.botGuid) : '';
+    if (human) {
+      text.append(el('span', 'tr-who', (human.from || '?') + '：'));
+      text.append(el('span', 'tr-txt', human.text || ''));
+    }
+    if (say) {
+      if (human) text.append(el('span', 'tr-arrow', '  ⇒  '));
+      text.append(el('span', 'tr-who tr-who-bot', botName + '：'));
+      text.append(el('span', 'tr-txt tr-reply', say.text || ''));
+    }
+    return text;
+  }
+
   function buildGroup(g) {
     const evs = g.events.filter((e) => kindVisible(e) && convMatches(e));
     if (evs.length === 0) return null;
-    if (g.events.length === 1) return buildRow(evs[0]);
+    // 只看对话：没有玩家发言也没有 bot 回复的组（纯过程/系统）整组隐藏
+    const hasChat = evs.some((e) => HUMAN_KINDS.has(e.kind) || e.kind === 'bot_say');
+    if (state.conv.dialogOnly && !hasChat) return null;
+    if (g.events.length === 1) {
+      const row = buildRow(evs[0]);
+      if (HUMAN_KINDS.has(evs[0].kind)) row.classList.add('ln-hum'); // 单条真人消息也带强调条
+      return row;
+    }
 
     const first = g.events[0];
     let status = ['处理中', 'proc'];
-    let reply = '';
     for (const e of g.events) {
       if (GROUP_STATUS[e.kind]) status = GROUP_STATUS[e.kind];
-      if (e.kind === 'bot_say') reply = e.text || '';
       if (e.kind === 'delivery' && e.error) status = ['投递失败', 'err'];
     }
-    const node = el('div', 'grp' + (g.collapsed ? ' is-collapsed' : ''));
+    const humanEv = evs.find((e) => HUMAN_KINDS.has(e.kind));
+    const sayEv = evs.find((e) => e.kind === 'bot_say');
+    const node = el('div', 'grp' +
+      (g.collapsed ? ' is-collapsed' : '') +
+      (humanEv ? ' grp-hum' : '') +
+      (!humanEv && first.kind === 'ambient_in' ? ' grp-amb' : '') +
+      (state.conv.dialogOnly ? ' grp-dialog' : ''));
     node.dataset.id = first.id;
     const head = el('div', 'ln-main grp-head ln-click ln-' + status[1]);
-    const label = INCOMING.has(first.kind) ? rowText(first) : rowText(g.events.find((e) => e.kind === 'bot_say') || first);
-    const text = label + (reply && INCOMING.has(first.kind) ? '  ⇒  ' + reply : '');
     head.append(
       el('span', 'ln-time', fmtTime(first.time)),
       el('span', 'ln-bot', first.botName || 'bot ' + first.botGuid),
       el('span', 'ln-ch', CHANNEL_LABEL[first.channel] || ''),
       el('span', 'ln-stage', status[0]),
-      el('span', 'ln-text', text),
+      humanEv || sayEv ? transcriptSpans(humanEv, sayEv) : el('span', 'ln-text', rowText(first)),
     );
     head.addEventListener('click', () => { g.collapsed = !g.collapsed; node.classList.toggle('is-collapsed', g.collapsed); });
-    // 默认收缩;展开时才渲染明细(记录多了页面才不卡)
+    // 默认收缩;展开时才渲染气泡和过程行(记录多了页面才不卡)
     const body = el('div', 'grp-body');
     let filled = false;
     const fill = () => {
       if (filled) return;
       filled = true;
-      for (const e of evs) body.append(buildRow(e));
+      if (humanEv) body.append(convBubble(humanEv, 'cb-human'));
+      if (sayEv) body.append(convBubble(sayEv, 'cb-bot'));
+      const proc = evs.filter((e) => e !== humanEv && e !== sayEv);
+      if (proc.length) {
+        const sub = el('div', 'grp-proc');
+        sub.append(el('div', 'grp-proc-title', '过程'));
+        for (const e of proc) sub.append(buildRow(e));
+        body.append(sub);
+      }
     };
     if (!g.collapsed) fill();
     head.addEventListener('click', () => { if (!g.collapsed) fill(); });
@@ -587,6 +643,20 @@
         renderConversations();
       });
     }
+
+    // 「只看对话」：开 = 只看玩家消息 + bot 回复，过程行/纯过程组隐藏
+    const dlg = $('#convDialogOnly');
+    const syncDlg = () => {
+      dlg.classList.toggle('is-on', state.conv.dialogOnly);
+      dlg.setAttribute('aria-pressed', String(state.conv.dialogOnly));
+    };
+    syncDlg();
+    dlg.addEventListener('click', () => {
+      state.conv.dialogOnly = !state.conv.dialogOnly;
+      syncDlg();
+      try { localStorage.setItem(CONV_DIALOG_KEY, state.conv.dialogOnly ? '1' : '0'); } catch (_) { /* 记不住就算了 */ }
+      renderConversations();
+    });
   }
 
 

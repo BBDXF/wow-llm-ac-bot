@@ -46,6 +46,7 @@
 
   --bubble-human: #ffffff;
   --bubble-bot: #e9f0fc;
+  --tint-human: rgba(34, 86, 205, 0.05);   /* 真人开场组的淡蓝底 */
   --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 12px 32px rgba(16, 24, 40, 0.08);
   --shadow-bar: 0 -6px 18px rgba(16, 24, 40, 0.08);
   --backdrop: rgba(16, 24, 40, 0.44);
@@ -95,6 +96,7 @@
 
   --bubble-human: #1d2532;
   --bubble-bot: #1e2b47;
+  --tint-human: rgba(141, 177, 247, 0.07);
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.42);
   --shadow-bar: 0 -6px 18px rgba(0, 0, 0, 0.35);
   --backdrop: rgba(4, 7, 13, 0.62);
@@ -1353,6 +1355,57 @@ dialog.about::backdrop {
 .grp.is-collapsed .grp-body { display: none; }
 .grp-body { margin-left: 22px; border-left: 2px solid var(--border); }
 .grp-body .ln { border-bottom: 0; }
+
+/* 真人开场的组：左侧强调条 + 淡蓝底，滚动时一眼可辨；
+   摘要转录里玩家部分加重，bot 回复部分收敛一档。 */
+.grp-hum { border-left: 3px solid var(--accent); background: var(--tint-human); }
+.ln-hum { border-left: 3px solid var(--accent); background: var(--tint-human); border-radius: 0 6px 6px 0; }
+.grp-hum .tr-txt { font-weight: 550; color: var(--text); }
+.tr-who { font-weight: 650; color: var(--text); }
+.tr-who-bot { color: var(--text-dim); font-weight: 550; }
+.tr-reply { font-weight: 400; color: var(--text-dim); }
+.tr-arrow { color: var(--text-faint); }
+
+/* 环境事件开场：比真人聊天更安静，不加条、不加粗 */
+.grp-amb .grp-head .ln-text { color: var(--text-dim); font-weight: 400; }
+
+/* 展开正文：先玩家气泡、再 bot 回复气泡 */
+.cb { padding: 9px 14px 0; }
+.cb-name { font-size: 12px; color: var(--text-dim); font-weight: 650; padding: 0 3px 3px; }
+.cb-text {
+  background: var(--bubble-human);
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  border-top-left-radius: 4px;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-width: 640px;
+}
+.cb-bot .cb-text {
+  background: var(--bubble-bot);
+  border-color: var(--accent-border);
+  border-top-left-radius: 10px;
+  border-top-right-radius: 4px;
+}
+
+/* 「过程」子块：模型/查询/投递/过滤/冷却等，小一号、变暗；
+   decision 行仍可在里面点开 trace。 */
+.grp-proc { margin-top: 10px; border-top: 1px solid var(--border-soft); }
+.grp-proc-title {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  letter-spacing: 0.05em;
+  padding: 6px 14px 2px;
+}
+.grp-proc .ln { font-size: 12.5px; }
+.grp-proc .ln-main { padding-top: 3px; padding-bottom: 3px; }
+.grp-proc .ln-proc .ln-text, .grp-proc .ln-skip .ln-text, .grp-proc .ln-ok .ln-text,
+.grp-proc .ln-say .ln-text { color: var(--text-dim); }
+.grp-proc .ln-err .ln-text, .grp-proc .ln-fail .ln-text { color: var(--red-strong); }
+
+/* 只看对话：过程子块整体藏掉（纯过程组在 buildGroup 里已整组隐藏） */
+.grp.grp-dialog .grp-proc { display: none; }
 
 .players { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border-soft); }
 .players-title { font-weight: 600; color: var(--accent); }
