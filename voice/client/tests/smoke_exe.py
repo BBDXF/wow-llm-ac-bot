@@ -18,6 +18,7 @@ def run(exe, args, cwd, stdin=None):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # CI console is cp1252
     exe = os.path.abspath(sys.argv[1])
     work = tempfile.mkdtemp()
     failures = []
