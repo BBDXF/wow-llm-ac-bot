@@ -158,6 +158,25 @@ mod-playerbots 对 addon 消息明确不当命令处理、也不出现在聊天�
 6. 生态里同类做法可参考:mod-ollama-chat 的命令黑名单("以 playerbots 命令开头的消息不回答")。
    本项目目前没有命令黑名单,靠提示词 + 中文开头过滤。如果联调时发现模型会把命令当闲聊回复,可以加一个命令前缀黑名单。
 
+## 3.5 聊天体验:让游戏里的聊天更像即时通讯软件 **[来源为搜索结果,未实测]**
+
+默认聊天框把队伍、私聊、系统消息混在一起,和一群 bot 聊天时不太好用。下面是 3.3.5a(Interface 30300)上常见的聊天类插件,
+都是**普通聊天通道**,和 gateway 没有冲突;安装方式同上(放进 `Interface\AddOns\`)。
+
+| 插件 | 作用 | 适合 | 来源 |
+|---|---|---|---|
+| **WIM (WoW Instant Messenger) v3** | 把**私聊和队伍/公会等聊天各开成独立的标签窗口**,像 QQ/微信:每个 bot 一个窗口,可记录历史、时间戳、新消息提示 | 想要"点谁和谁聊"、队伍一页私聊各一页 | [GitHub](https://github.com/sylvanaar/wow-instant-messenger)、[WoWInterface](https://www.wowinterface.com/downloads/info5342-WIMWoWInstantMessenger.html)、[Warperia 3.3.5 版](https://warperia.com/addon-wotlk/wowinstantmessenger/) |
+| **Prat 3.0** | 聊天框增强:时间戳、频道名简写、可复制文本、历史、过滤,30 多个可开关的模块 | 想保留原生聊天框,只是更好用 | [GitHub](https://github.com/sylvanaar/prat-3-0)、[WoWInterface](https://wowinterface.com/downloads/info10783-3.3.5+(415).html) |
+| **Chatter** | 比 Prat 更轻的聊天增强 | 要轻量 | [Topservers 页](https://topservers.games/addons/chatter-wotlk-335a) |
+| **ElvUI 自带聊天** | 如果已经在用 ElvUI,它自带聊天面板,不用再装 | 已用 ElvUI | 见第 1 节 |
+
+建议:
+- **想要"选某个 bot 私聊 / 在队伍里发话"的体验**:用 **WIM**。原生也能用 `/w 名字`、`/p`,但窗口化后不会在混乱的消息里翻找。
+- **WIM 和 Prat/Chatter 一般不叠用**,选一个主用,避免两套都改聊天框。
+- 注意前面第 1 节的提醒:聊天增强类插件如果给**你发出的话**加前缀(时间戳、频道标记),会让 `bot.require_cjk` 把它挡掉。
+  这些插件通常只改**显示**不改发出的文字 **[未验证]**,联调时看交互记录里的原文确认。
+- 这些插件只管显示和输入,**不能接麦克风,也不能和外部程序通信**,所以语音识别、朗读和"发给谁"的模式仍要靠 `wowvoice`(见 `docs/voice-design.md`)。
+
 ## 4. 建议的使用方式
 
 - **想要最省事:** 不装 bot 控制插件,直接打命令;聊天用中文,命令用英文。常用命令见
