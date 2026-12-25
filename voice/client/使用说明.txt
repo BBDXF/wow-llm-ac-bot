@@ -1,0 +1,30 @@
+wowvoice —— 魔兽 LLM bot 的游戏内聊天客户端(当前版本:文字聊天控制台)
+
+【准备】
+1. 服务器和网关已经运行,你的角色在线,并且已经带着 bot 组好队。
+2. 用记事本打开同目录的 wowvoice.yaml,至少填写:
+     gateway.url       网关网页控制台的地址,例如 http://192.168.1.10:8788
+     gateway.password  控制台密码(一键镜像默认 admin / wowllm)
+     player            你的角色名
+   保存。
+
+【使用】
+双击 wowvoice.exe,进入聊天控制台:
+  直接输入文字      发给当前目标(队伍,或某个 bot)
+  /who              看你队伍里有哪些 bot
+  /w 名字或编号      私聊某个 bot
+  /p                回到队伍频道
+  /quit             退出
+你发出的话会像手打的一样出现在游戏聊天框里(配合 WIM 等聊天插件也能正常显示),bot 会像收到打字一样回复。
+
+也可以在命令行里直接用:
+  wowvoice.exe party                       列出队伍成员
+  wowvoice.exe say "大家集合"               在队伍频道说话
+  wowvoice.exe whisper 某bot名 "你好"       私聊
+  wowvoice.exe --config 别处\wowvoice.yaml  指定配置文件
+
+【说明】
+- 以 / 或 . 开头的内容不会被发送(避免误触游戏命令)。
+- 一行最多约 85 个汉字,更长会自动拆成几行发送。
+- 语音识别、朗读、热键、音色等功能还在开发中,见项目里的 docs/voice-design.md。
+- 出错时会显示原因(玩家不在线、不在队伍、密码不对……),把这行文字反馈即可。

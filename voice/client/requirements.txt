@@ -1,6 +1,5 @@
-# Step 1 (gateway chat CLI) needs nothing beyond the standard library.
+pyyaml>=6.0
 # Added with the recognition / TTS steps (docs/voice-design.md section 13):
 #   sherpa-onnx
 #   sounddevice
 #   numpy
-#   pyyaml

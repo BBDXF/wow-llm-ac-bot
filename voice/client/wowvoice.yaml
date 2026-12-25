@@ -1,0 +1,19 @@
+# wowvoice 配置文件。放在 wowvoice.exe 同一目录(或在命令行里用 --config 指定)。
+# 任何项都可以留空或删掉,会使用默认值;命令行参数优先于本文件。
+
+gateway:
+  # 网关网页控制台的地址(不是游戏服务器端口)。一键镜像默认是 8788,
+  # 在别的机器上就填那台机器的 IP,例如 http://192.168.1.10:8788
+  url: http://127.0.0.1:8788
+  # 控制台的登录账号和密码。一键镜像默认是 admin / wowllm
+  user: admin
+  password: wowllm
+
+# 你的角色名(必填)。必须是当前在线、并且已经带 bot 组队的真人角色。
+player: ""
+
+target:
+  # 启动时发给谁:party = 队伍频道,whisper = 私聊某个 bot
+  start: party
+  # start 为 whisper 时的目标 bot 名字
+  bot: ""
