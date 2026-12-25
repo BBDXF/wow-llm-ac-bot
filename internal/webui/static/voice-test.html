@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>语音测试</title>
+<style>
+body{font:15px/1.5 system-ui,"Microsoft YaHei",sans-serif;max-width:860px;margin:20px auto;padding:0 14px;color:#1a2330;background:#f6f8fb}
+h1{font-size:20px} h2{font-size:16px;margin-top:24px}
+button,select,input,textarea{font:inherit;padding:6px 12px;border:1px solid #9aa7b8;border-radius:6px;background:#fff}
+button{cursor:pointer;background:#2563eb;color:#fff;border-color:#2563eb} button.off{background:#fff;color:#1a2330;border-color:#9aa7b8}
+.card{background:#fff;border:1px solid #d5dce6;border-radius:8px;padding:12px;margin:8px 0}
+.stat{display:inline-block;min-width:150px;margin:2px 12px 2px 0}
+.stat b{font-variant-numeric:tabular-nums}
+#final{min-height:60px;white-space:pre-wrap}
+#interim{color:#6b7a90}
+#log{height:240px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;background:#0f172a;color:#cbd5e1;padding:8px;border-radius:6px}
+.warn{color:#b45309} .bad{color:#b91c1c}
+textarea{width:100%;box-sizing:border-box}
+</style>
+</head>
+<body>
+<h1>语音测试(浏览器 Web Speech API)</h1>
+<div id="env" class="card"></div>
+
+<h2>1. 语音识别:长时间持续监听</h2>
+<div class="card">
+  <button id="btn">开始监听</button>
+  <label><input type="checkbox" id="auto" checked> 被浏览器中断后自动重启</label>
+  <label><input type="checkbox" id="wake" checked> 保持屏幕常亮</label>
+  <div style="margin-top:8px">
+    <span class="stat">已运行 <b id="s-el">0:00</b></span>
+    <span class="stat">会话重启 <b id="s-rs">0</b> 次</span>
+    <span class="stat">识别句数 <b id="s-fin">0</b></span>
+    <span class="stat">当前静默 <b id="s-sil">0</b> 秒</span>
+    <span class="stat">最长静默 <b id="s-max">0</b> 秒</span>
+    <span class="stat">no-speech <b id="s-ns">0</b></span>
+    <span class="stat">其他错误 <b id="s-er">0</b></span>
+    <span class="stat">状态 <b id="s-st">未开始</b></span>
+  </div>
+</div>
+<div class="card"><div id="final"></div><div id="interim"></div></div>
+<div id="log"></div>
+
+<h2>2. 语音朗读(TTS)</h2>
+<div class="card">
+  <select id="voice"></select>
+  语速 <input id="rate" type="range" min="0.6" max="1.6" step="0.1" value="1" style="width:120px">
+  <textarea id="tts" rows="2">你好,我是你的队友,准备出发了吗?</textarea>
+  <button id="speak">朗读</button> <button id="stop" class="off">停止</button>
+  <div id="tts-note" class="warn"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const logEl = $('log');
+function log(msg, cls) {
+  const d = document.createElement('div');
+  if (cls) d.className = cls;
+  d.textContent = new Date().toLocaleTimeString() + '  ' + msg;
+  logEl.appendChild(d);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+$('env').innerHTML =
+  '安全上下文(能否用麦克风): <b>' + (window.isSecureContext ? '是' : '<span class="bad">否 —— 请用 http://localhost:… 或 HTTPS 访问</span>') + '</b><br>' +
+  'SpeechRecognition: <b>' + (SR ? '支持' : '<span class="bad">不支持(换 Edge / Chrome)</span>') + '</b><br>' +
+  'speechSynthesis: <b>' + ('speechSynthesis' in window ? '支持' : '不支持') + '</b><br>' +
+  '浏览器: ' + navigator.userAgent;
+
+// ---------- recognition ----------
+let rec = null, running = false, startedAt = 0, restarts = 0, finals = 0,
+    noSpeech = 0, errors = 0, lastActivity = 0, maxSilence = 0, wakeLock = null;
+let restartTimer = null, backoff = 300;
+
+function fmt(s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+function setState(t) { $('s-st').textContent = t; }
+
+function newRec() {
+  const r = new SR();
+  r.lang = 'zh-CN';
+  r.continuous = true;
+  r.interimResults = true;
+  r.maxAlternatives = 1;
+  r.onstart = () => { setState('监听中'); log('onstart'); };
+  r.onaudiostart = () => log('onaudiostart(麦克风已打开)');
+  r.onspeechstart = () => { lastActivity = Date.now(); log('onspeechstart'); };
+  r.onspeechend = () => { lastActivity = Date.now(); log('onspeechend'); };
+  r.onresult = e => {
+    lastActivity = Date.now(); backoff = 300;
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const res = e.results[i], t = res[0].transcript;
+      if (res.isFinal) {
+        finals++; $('s-fin').textContent = finals;
+        $('final').textContent += t + '\n';
+        log('FINAL: ' + t + ' (置信度 ' + (res[0].confidence || 0).toFixed(2) + ')');
+      } else interim += t;
+    }
+    $('interim').textContent = interim;
+  };
+  r.onerror = e => {
+    if (e.error === 'no-speech') { noSpeech++; $('s-ns').textContent = noSpeech; log('error: no-speech(一段时间没听到声音,正常现象)', 'warn'); }
+    else if (e.error === 'aborted') log('error: aborted', 'warn');
+    else { errors++; $('s-er').textContent = errors; log('error: ' + e.error + ' ' + (e.message || ''), 'bad'); }
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { running = false; setState('被拒绝'); }
+    if (e.error === 'network') backoff = Math.min(backoff * 2, 10000);
+  };
+  r.onend = () => {
+    log('onend(浏览器结束了本次会话)', 'warn');
+    if (running && $('auto').checked) {
+      setState('重启中');
+      restartTimer = setTimeout(() => { restarts++; $('s-rs').textContent = restarts; startRec(); }, backoff);
+    } else { setState(running ? '已中断' : '已停止'); }
+  };
+  return r;
+}
+function startRec() {
+  try { rec = newRec(); rec.start(); } catch (e) { log('start 失败: ' + e.message, 'bad'); }
+}
+async function takeWake() {
+  if (!$('wake').checked || !('wakeLock' in navigator)) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); log('已请求屏幕常亮'); } catch (e) { log('wakeLock 失败: ' + e.message, 'warn'); }
+}
+document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') takeWake(); });
+
+$('btn').onclick = () => {
+  if (!SR) return alert('此浏览器不支持 SpeechRecognition');
+  if (!running) {
+    running = true; startedAt = lastActivity = Date.now(); restarts = finals = noSpeech = errors = maxSilence = 0;
+    ['s-rs','s-fin','s-ns','s-er','s-max'].forEach(i => $(i).textContent = '0');
+    $('final').textContent = ''; $('btn').textContent = '停止监听'; $('btn').className = 'off';
+    takeWake(); startRec();
+  } else {
+    running = false; clearTimeout(restartTimer); if (rec) rec.abort();
+    if (wakeLock) wakeLock.release(); $('btn').textContent = '开始监听'; $('btn').className = ''; setState('已停止');
+  }
+};
+setInterval(() => {
+  if (!running) return;
+  $('s-el').textContent = fmt((Date.now() - startedAt) / 1000);
+  const sil = Math.floor((Date.now() - lastActivity) / 1000);
+  $('s-sil').textContent = sil;
+  if (sil > maxSilence) { maxSilence = sil; $('s-max').textContent = sil; }
+}, 500);
+
+// ---------- TTS ----------
+const sel = $('voice');
+function loadVoices() {
+  const vs = speechSynthesis.getVoices().filter(v => /zh|cmn|chinese/i.test(v.lang + v.name));
+  sel.innerHTML = '';
+  (vs.length ? vs : speechSynthesis.getVoices()).forEach(v => {
+    const o = document.createElement('option'); o.value = v.name; o.textContent = v.name + ' (' + v.lang + ')'; sel.appendChild(o);
+  });
+  $('tts-note').textContent = vs.length ? '' : '没找到中文语音:请在 Windows「设置 → 时间和语言 → 语音」里添加中文语音。';
+}
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+$('speak').onclick = () => {
+  const u = new SpeechSynthesisUtterance($('tts').value);
+  u.lang = 'zh-CN'; u.rate = +$('rate').value;
+  const v = speechSynthesis.getVoices().find(v => v.name === sel.value); if (v) u.voice = v;
+  speechSynthesis.speak(u);
+};
+$('stop').onclick = () => speechSynthesis.cancel();
+</script>
+</body>
+</html>
