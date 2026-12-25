@@ -29,7 +29,7 @@
 
 ```
         ┌─────────────────────────── wowvoice(Windows)───────────────────────────┐
-麦克风 → │ 采集 → VAD(Silero) → SenseVoice → 清洗/纠错 → 注入游戏聊天框           │ → WoW 客户端 → 服务端 → 网关
+麦克风 → │ 采集 → VAD(Silero) → SenseVoice → 清洗/纠错 → POST /api/voice/say       │ → 网关 → Lua player.say → bot 事件
         │                                                    (input / full)       │
 扬声器 ← │ 播放 ← TTS(sherpa-onnx) ← 队列/调度 ← 过滤/清洗 ← 事件拉取               │ ← 网关 /api/events
         │                          (仅 full)                                       │
@@ -58,13 +58,39 @@
 - **常开**:VAD 自动切句,需要耳机;可选唤醒前缀(队伍/bot 名字开头才发送)。
 - 可选确认窗口:识别后先显示 1–2 秒,可取消再发。
 
-## 4. 注入游戏聊天
+## 4. 语音文本如何进入游戏:走网关,不模拟键盘
 
-主方案:找到 WoW 窗口且在前台 → 写剪贴板 → `Enter`、(频道前缀 `/p ` 或 `/w 名字 `)、`Ctrl+V`、`Enter` → 恢复剪贴板。
-窗口不在前台时丢弃,不抢焦点。
+**不模拟键盘、不碰剪贴板、不依赖游戏窗口焦点。** 语音识别出的文字直接交给网关,再由已有的 Lua 脚本按"玩家说了一句话"的同一条路径分发给 bot。
 
-**已确认**:游戏聊天框可以输入中文(用户实测)。**[未验证]** 输入法输入与 `Ctrl+V` 粘贴是两条路径,粘贴是否同样可用还需实测;若粘贴不行,改用 `SendInput` 的 Unicode 字符模式(`KEYEVENTF_UNICODE`)逐字发送,不依赖剪贴板。
-备用:网关新增受控接口,把语音文本当作玩家小队发言交给 agent(需改 `internal/agent`、`internal/webui` 各一处,游戏里看不到该条)。
+### 4.1 现有链路(已有,不改)
+
+- 真人在游戏里发小队聊天时,`lua_scripts/llm_bridge_bot.lua` 的 `RegisterPlayerEvent(20, …)` 把这句话 `RpcEmit("bot.event.party", {botGuid, from, text, addressed, fromBot, groupId})` 发给网关里**每个启用 LLM 的组内 bot**;私聊则走 `RegisterPlayerEvent(19, …)` → `bot.event.chat`。
+- 网关的 `HandlePartyEvent` / `HandleChatEvent` 对这些事件做过滤、记录、决定回不回。
+
+### 4.2 新增的最小改动
+
+1. **Lua 新增 RPC `player.say`**(`lua_scripts/llm_bridge_bot.lua`):参数 `{player, text, channel, bot?}`。
+   - 按名字找到该真人玩家和他的队伍;`channel=party` 时对组内每个启用 LLM 的 bot 发出与第 20 号钩子**完全相同**的 `bot.event.party`;`channel=whisper` 时对指定 bot 发出 `bot.event.chat`。
+   - 把现有两个钩子里的"分发"逻辑抽成共用函数,钩子和 RPC 都调它,保证行为一致(`addressed` 判定、原生聊天抑制、`!llm` 命令等都不重复实现)。
+   - 可选回显:用 `SendBroadcastMessage` 给该玩家(以及组内其他真人)显示一行「[语音] 名字:文本」,让队友也看得到。**[未验证]** 该回显能否在聊天窗口里按预期显示。
+2. **网关新增接口 `POST /api/voice/say`**(`internal/webui`,沿用控制台登录):`{player, text, channel, bot}` → `bridge.Call("player.say", …)`。输入过滤(`bot.require_cjk`、`bot.block_commands`、`bot.extra_commands`)仍由现有 `HandlePartyEvent` / `HandleChatEvent` 负责,不在这里重复。
+3. `wowvoice` 只需要对这个接口发一个 HTTP 请求。
+
+结果:
+- 对 bot 来说,语音和打字**完全同一条路径**,过滤、上下文、冷却规则一致。
+- 游戏窗口**不必在前台**,不抢焦点,不动剪贴板。
+- 不需要 `Ctrl+V` 粘贴测试,之前的键盘注入方案废弃。
+
+### 4.3 需要的额外信息
+
+- **玩家名**:`wowvoice` 配置里写自己的角色名(`player`),或从 `GET /api/players`(在线真人列表)里选。
+- **玩家不在队伍里**时 `channel=party` 没有接收者,接口返回明确错误,界面提示"请先加入队伍或改用私聊"。
+
+### 4.4 风险与未验证项
+
+- Lua 新增的 RPC 没有在真实服务器上跑过 **[未验证]**:`GetPlayerByName`、`player:GetGroup()` 等 ALE API 的行为需要联调。
+- 联调前的**兜底**:网关侧直接调用现有 `HandlePartyEvent` / `HandleChatEvent`,发给所有启用 LLM 的 bot(不区分队伍)。精度差一些,但不依赖 Lua 改动,可用来先验证 `wowvoice` → 网关这一段。
+- 其他真人看不到语音文字,除非开启回显。
 
 ## 5. 朗读(仅 `full`)
 
@@ -166,7 +192,7 @@ voices:
 | 信号 | 来源 |
 |---|---|
 | 你自己正在说话 | 本机 VAD 检测到人声 |
-| 你刚发出一条语音消息 | 注入完成时刻 |
+| 你刚发出一条语音消息 | `/api/voice/say` 请求返回时刻 |
 | 其他真人发了小队/私聊消息 | 事件流里的 `party_in` / `chat_in`(`From` 为真人) **[未验证:网关是否能看到所有真人小队发言]** |
 | (可选,默认关)系统正在播放别的声音 | WASAPI 回环检测,用来感知 Discord 等外部语音;实现复杂、依赖设备,放到后期 |
 
@@ -240,9 +266,10 @@ stt:
   wake_prefix: ""
   confirm_seconds: 0
   merge_gap_ms: 1500        # 相隔很短的话语合成一条
-inject:
-  channel: party            # party | whisper:<名字>
-  window_title: "World of Warcraft"
+send:
+  player: ""                # 你的角色名,必填
+  channel: party            # party | whisper
+  bot: ""                   # channel=whisper 时的目标 bot 名
 tts:                        # 仅 mode=full 使用
   model_dir: models/vits-aishell3
   speak_party: true
@@ -266,8 +293,8 @@ voicemap_cross_gender: true    # 手工改音色时是否允许跨性别
 ## 12. 实施顺序
 
 1. **识别评估脚本**:读取用户录的 wav,SenseVoice 批量识别,输出文本与耗时,确认中文质量和 CPU。
-2. **注入验证**:最小脚本验证剪贴板粘贴中文进 3.3.5a 聊天框;不通过则改用备用方案。
-3. **`input` 模式**:VAD + 热键 + 注入 + 托盘开关(`off`/`input`)。到这一步「只让真人说语音」已经可用,网关零改动。
+2. **网关与 Lua 接口**:Lua 新增 `player.say`(分发逻辑抽成共用函数),网关新增 `POST /api/voice/say`,先用 curl 验证 bot 能否收到并回复。
+3. **`input` 模式**:VAD + 热键 + 调用 `/api/voice/say` + 托盘开关(`off`/`input`)。到这一步「只让真人说语音」已经可用,网关零改动。
 4. **TTS 试听工具**:对候选模型逐个说话人试听,挑出男 10、女 10 写入默认 `voices.yaml`。
 5. **`full` 模式**:事件拉取 + 清洗 + 队列/优先级 + 音色映射 + 半双工/抢话。
 6. **打包**:配置、托盘、PyInstaller 单文件;可选网关 SSE 端点。
@@ -275,5 +302,5 @@ voicemap_cross_gender: true    # 手工改音色时是否允许跨性别
 ## 13. 待确认
 
 - §7.2 里「其他真人发言」能否从网关事件流里完整看到(需要联调确认 `party_in` 的覆盖范围)。
-- 聊天框已确认能输入中文;`Ctrl+V` 粘贴是否可用待实测(不行则用 Unicode 逐字发送)。
+- 语音文本走网关的 `player.say` 链路(§4),需要联调确认 Lua 新增 RPC 在真实服务器上的行为。
 - TTS 模型的许可证与再分发条件。已确认接受「模型不随包分发、首次运行引导下载」。
