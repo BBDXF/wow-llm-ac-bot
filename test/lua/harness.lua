@@ -32,6 +32,10 @@ function RegisterPlayerEvent(id, fn) playerHooks[id] = fn end
 function RegisterGroupEvent(id, fn) groupHooks[id] = fn end
 
 local playersByGuid = {}
+local echoes = {}           -- Unit:SendChatMessageToPlayer calls
+function GetPlayerByName(name)
+    for _, p in pairs(playersByGuid) do if p._name == name then return p end end
+end
 local function newPlayer(guid, name, opts)
     opts = opts or {}
     local p = { _guid = guid, _name = name, _bot = opts.bot, sent = {} }
@@ -58,6 +62,11 @@ local function newPlayer(guid, name, opts)
         if bag == 255 and slot == 23 then return { GetName = function() return "Water" end, GetCount = function() return 20 end, GetQuality = function() return 1 end, GetItemLevel = function() return 1 end } end
     end
     function p:SendBroadcastMessage() end
+    -- Unit:SendChatMessageToPlayer(type, lang, msg, target): record who "said" what to whom
+    function p:SendChatMessageToPlayer(t, lang, msg, target)
+        if self.echoFails then error("boom") end
+        echoes[#echoes + 1] = { type = t, lang = lang, text = msg, from = self._name, to = target._name }
+    end
     playersByGuid[guid] = p
     return p
 end
@@ -195,6 +204,61 @@ check(st.level == 80 and st.gold == 123 and #st.equipped == 1 and #st.bags == 1,
 check(#st.members == 1 and st.members[1].name == "Andy", "state lists party members except the bot itself")
 local active = handlers["bot.list_active"]({})
 check(#active == 1 and active[1].botGuid == 101, "list_active returns the enabled bot")
+
+-- ---- player.say / player.party (voice client) ----------------------------
+check(handlers["player.say"] ~= nil and handlers["player.party"] ~= nil, "player.say / player.party handlers registered")
+
+local before = #emitted
+local r = handlers["player.say"]({ player = "Andy", text = "Lyra come here", channel = "party" })
+check(r.ok == true and r.echoed == 1 and r.notified == 1, "party player.say echoes to the human and notifies the LLM bot")
+check(#echoes == 1 and echoes[1].type == 2 and echoes[1].from == "Andy" and echoes[1].to == "Andy" and echoes[1].text == "Lyra come here",
+    "party echo is a CHAT_MSG_PARTY line from the speaker to every human member (the bot is not a client)")
+ev = lastEmit("bot.event.party")
+check(ev and ev.from == "Andy" and ev.text == "Lyra come here" and ev.addressed == true, "party player.say dispatches the same bot.event.party as typed chat")
+
+echoes = {}
+r = handlers["player.say"]({ player = "Andy", text = "hello privately", channel = "whisper", bot = "Lyra" })
+check(r.ok == true and #echoes == 1 and echoes[1].type == 9 and echoes[1].from == "Lyra" and echoes[1].to == "Andy",
+    "whisper echo is a WHISPER_INFORM line (sender = the bot, shown to the speaker)")
+ev = lastEmit("bot.event.chat")
+check(ev and ev.botGuid == 101 and ev.from == "Andy" and ev.text == "hello privately", "whisper player.say dispatches bot.event.chat")
+
+-- echo failure => nothing is dispatched
+human.echoFails = true
+before = #emitted
+local okCall, errMsg = pcall(handlers["player.say"], { player = "Andy", text = "should not reach bots", channel = "party" })
+check(not okCall and tostring(errMsg):find("echo to the game chat failed"), "a failed echo aborts player.say with an error")
+check(#emitted == before, "nothing is dispatched to the bots when the echo failed")
+human.echoFails = nil
+
+-- validation errors
+okCall, errMsg = pcall(handlers["player.say"], { player = "Nobody", text = "x", channel = "party" })
+check(not okCall and tostring(errMsg):find("not online"), "unknown player is an error")
+okCall, errMsg = pcall(handlers["player.say"], { player = "Lyra", text = "x", channel = "party" })
+check(not okCall and tostring(errMsg):find("is a bot"), "a bot cannot be impersonated")
+okCall, errMsg = pcall(handlers["player.say"], { player = "Andy", text = "", channel = "party" })
+check(not okCall and tostring(errMsg):find("text is required"), "empty text is an error")
+okCall, errMsg = pcall(handlers["player.say"], { player = "Andy", text = "x", channel = "yell" })
+check(not okCall and tostring(errMsg):find("channel must be"), "unknown channel is an error")
+local mgrBefore = GetPlayerbotsMgr
+GetPlayerbotsMgr = function() return { GetPlayerbotAI = function(_, p) if p == bot or p == other then return botAIFor() end end } end
+okCall, errMsg = pcall(handlers["player.say"], { player = "Andy", text = "x", channel = "whisper", bot = "Brak" })
+GetPlayerbotsMgr = mgrBefore
+check(not okCall and tostring(errMsg):find("not LLM%-enabled"), "whispering a non-LLM bot is an error")
+local soloHuman = newPlayer(2, "Solo")
+soloHuman.GetGroup = function() return nil end
+okCall, errMsg = pcall(handlers["player.say"], { player = "Solo", text = "x", channel = "party" })
+check(not okCall and tostring(errMsg):find("not in a group"), "party player.say without a group is an error")
+
+local pr = handlers["player.party"]({ player = "Andy" })
+check(pr.inGroup == true and #pr.members == 2, "player.party lists every group member")
+local sawBot, sawSelf = false, false
+for _, m in ipairs(pr.members) do
+    if m.name == "Lyra" and m.isBot and m.llmEnabled and m.botGuid == 101 and m.gender == 1 then sawBot = true end
+    if m.name == "Andy" and m.isSelf and not m.isBot and m.botGuid == nil then sawSelf = true end
+end
+check(sawBot and sawSelf, "player.party marks bots (guid, llmEnabled, gender) and the caller (isSelf)")
+check(handlers["player.party"]({ player = "Solo" }).inGroup == false, "player.party reports inGroup=false when not grouped")
 
 -- ---- leaving the group --------------------------------------------------
 groupHooks[3](3, group, bot:GetGUIDLow())

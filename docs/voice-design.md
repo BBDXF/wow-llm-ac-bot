@@ -3,6 +3,8 @@
 目标:在 Windows 上用**本地**语音识别(STT)和语音合成(TTS),让真人用中文说话、(可选)听 bot 说话。
 面向中文用户,常驻挂机,资源占用低,不改服务端 C++,不改网关的聊天逻辑。
 
+> **实现位置**:分支 `feat/voice`。网关与 Lua 部分在 `internal/webui/chat.go`、`lua_scripts/llm_bridge_bot.lua`(`player.say` / `player.party`);模型与客户端在 `voice/`(见 `voice/README.md`)。
+>
 > 标 **[未验证]** 的是没有实测过的假设;性能数字来自 sherpa-onnx 官方文档,多数是在树莓派 4 上测的,不是本项目机器上的实测。
 > **不使用 Windows 自带的语音识别和 TTS**:识别和朗读都用 sherpa-onnx,一套依赖、跨机器表现一致。
 

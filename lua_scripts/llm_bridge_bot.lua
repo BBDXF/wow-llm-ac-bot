@@ -182,6 +182,24 @@ end
 -- (possibly silent) decision, per docs/design.md section 8.2.1.
 --------------------------------------------------------------------------
 
+-- Forward a human's whisper to an LLM-enabled bot (hook 19 and the
+-- player.say RPC share this, so typing and voice behave identically).
+-- Returns true when the line was forwarded.
+local function dispatchWhisper(player, receiver, msg)
+    local botGuid = receiver:GetGUIDLow()
+    if not llmEnabledBots[botGuid] then
+        return false
+    end
+
+    botGuids[botGuid] = receiver:GetGUID()
+    lastWhisperFrom[botGuid] = player:GetName()
+    setNativeChat(receiver, true)
+
+    print(string.format("[LlmBridgeBot] whisper from %s to LLM bot %s -> gateway", player:GetName(), receiver:GetName()))
+    RpcEmit("bot.event.chat", { botGuid = botGuid, from = player:GetName(), text = msg })
+    return true
+end
+
 -- PLAYER_EVENT_ON_WHISPER = 19, signature:
 -- (event, player, msg, Type, lang, receiver)
 -- `player` is the human who whispered; `receiver` is the target Player
@@ -216,16 +234,7 @@ RegisterPlayerEvent(19, function(event, player, msg, Type, lang, receiver)
         return
     end
 
-    if not llmEnabledBots[botGuid] then
-        return
-    end
-
-    botGuids[botGuid] = receiver:GetGUID()
-    lastWhisperFrom[botGuid] = player:GetName()
-    setNativeChat(receiver, true)
-
-    print(string.format("[LlmBridgeBot] whisper from %s to LLM bot %s -> gateway", player:GetName(), receiver:GetName()))
-    RpcEmit("bot.event.chat", { botGuid = botGuid, from = player:GetName(), text = msg })
+    dispatchWhisper(player, receiver, msg)
 end)
 
 -- PLAYER_EVENT_ON_CHAT = 18 (say / yell), signature: (event, player, msg, Type, lang).
@@ -403,19 +412,17 @@ end)
 -- recommended behavior decides whether it answers (silence is allowed).
 --------------------------------------------------------------------------
 
--- PLAYER_EVENT_ON_GROUP_CHAT = 20, signature:
--- (event, player, msg, Type, lang, group)
-RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
-    if not group or not player then
-        return
-    end
+-- Forward a party line to every LLM-enabled bot in the speaker's group.
+-- Shared by hook 20 (a human typed it) and the player.say RPC (a human
+-- spoke it through the voice client). Returns the number of bots notified.
+local function dispatchPartyChat(player, msg, group)
     -- A playerbot's party line is forwarded as HISTORY ONLY (fromBot=true):
     -- the gateway records it in the LLM bots' transcripts but never asks the
     -- model to answer it, so there is no bot<->bot reply loop. Our own LLM
     -- bots' lines are skipped: the gateway already records what it sent.
     local fromBot = isPlayerbot(player)
     if fromBot and llmEnabledBots[player:GetGUIDLow()] then
-        return
+        return 0
     end
 
     local lowerMsg = string.lower(msg)
@@ -443,6 +450,16 @@ RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
     print(string.format("[LlmBridgeBot] party chat from %s: forwarded to the gateway for %d LLM-enabled bot(s)%s",
         player:GetName(), notified,
         notified == 0 and " (none: no bot in this group is LLM-enabled -- a bot is enabled when it JOINS a group after this script loaded, or via whisper '!llm on')" or ""))
+    return notified
+end
+
+-- PLAYER_EVENT_ON_GROUP_CHAT = 20, signature:
+-- (event, player, msg, Type, lang, group)
+RegisterPlayerEvent(20, function(event, player, msg, Type, lang, group)
+    if not group or not player then
+        return
+    end
+    dispatchPartyChat(player, msg, group)
 end)
 
 --------------------------------------------------------------------------
@@ -560,4 +577,126 @@ RegisterPlayerEvent(48, function(event, player, target)
     if not allowed then
         return false
     end
+end)
+
+--------------------------------------------------------------------------
+-- Voice / external chat client (docs/voice-design.md section 4 and 12.3).
+--
+-- player.say: a HUMAN said something outside the game client (voice
+--   recognition, a companion app). It must behave exactly like the human
+--   typing it, so two things happen, in this order:
+--   1. ECHO: the line is shown in the game's own chat frame as a real chat
+--      message (party: CHAT_MSG_PARTY to every human group member incl. the
+--      speaker; whisper: CHAT_MSG_WHISPER_INFORM to the speaker), via
+--      Unit:SendChatMessageToPlayer. Chat addons (WIM, Prat, ElvUI) therefore
+--      treat it like typed text. If the echo fails, NOTHING is dispatched
+--      ("visible in game" and "heard by the bots" never diverge).
+--   2. DISPATCH: the same shared functions the chat hooks use.
+--   These synthetic packets do not re-fire the chat hooks, so no duplicates.
+--
+-- player.party: the human's current group members, so a client can offer
+--   "whisper this bot" targets (bot.list_active is server-wide, not per group).
+--
+-- Needs on-server verification: message type numbers (AzerothCore ChatMsg:
+-- PARTY=2, WHISPER_INFORM=9) and sender/receiver argument order.
+--------------------------------------------------------------------------
+
+local CHAT_MSG_PARTY = 2
+local CHAT_MSG_WHISPER_INFORM = 9
+local LANG_UNIVERSAL = 0
+
+-- Look a human up by name; error() (-> JSON-RPC error) when absent / a bot.
+local function resolveHuman(name)
+    if type(name) ~= "string" or name == "" then
+        error("player name is required")
+    end
+    local ok, player = pcall(GetPlayerByName, name)
+    if not ok or player == nil then
+        error("player '" .. name .. "' is not online")
+    end
+    if isPlayerbot(player) then
+        error("'" .. name .. "' is a bot, not a human player")
+    end
+    return player
+end
+
+RpcRegisterHandler("player.say", function(args)
+    local text = args.text
+    if type(text) ~= "string" or text == "" then
+        error("text is required")
+    end
+    local channel = args.channel or "party"
+    local player = resolveHuman(args.player)
+
+    if channel == "party" then
+        local group = player:GetGroup()
+        if not group then
+            error("player '" .. player:GetName() .. "' is not in a group (join a party or whisper a bot)")
+        end
+        local echoed, lastErr = 0, nil
+        for _, member in ipairs(group:GetMembers()) do
+            if not isPlayerbot(member) then
+                local ok, err = pcall(function()
+                    player:SendChatMessageToPlayer(CHAT_MSG_PARTY, LANG_UNIVERSAL, text, member)
+                end)
+                if ok then
+                    echoed = echoed + 1
+                else
+                    lastErr = err
+                end
+            end
+        end
+        if echoed == 0 then
+            error("echo to the game chat failed, nothing dispatched: " .. tostring(lastErr))
+        end
+        local notified = dispatchPartyChat(player, text, group)
+        return { ok = true, channel = "party", echoed = echoed, notified = notified }
+    end
+
+    if channel == "whisper" then
+        local botName = args.bot
+        if type(botName) ~= "string" or botName == "" then
+            error("bot name is required for channel=whisper")
+        end
+        local okB, bot = pcall(GetPlayerByName, botName)
+        if not okB or bot == nil or not isPlayerbot(bot) then
+            error("bot '" .. botName .. "' is not online")
+        end
+        if not llmEnabledBots[bot:GetGUIDLow()] then
+            error("bot '" .. botName .. "' is not LLM-enabled (it has to be in a group)")
+        end
+        -- Same shape as the core's Player::Whisper: the INFORM packet's sender
+        -- is the whisper TARGET, so the client shows "To [bot]: text".
+        local ok, err = pcall(function()
+            bot:SendChatMessageToPlayer(CHAT_MSG_WHISPER_INFORM, LANG_UNIVERSAL, text, player)
+        end)
+        if not ok then
+            error("echo to the game chat failed, nothing dispatched: " .. tostring(err))
+        end
+        dispatchWhisper(player, bot, text)
+        return { ok = true, channel = "whisper", echoed = 1, notified = 1 }
+    end
+
+    error("channel must be 'party' or 'whisper'")
+end)
+
+RpcRegisterHandler("player.party", function(args)
+    local player = resolveHuman(args.player)
+    local group = player:GetGroup()
+    local members = {}
+    if group then
+        for _, member in ipairs(group:GetMembers()) do
+            local profile = botProfile(member)
+            local guid = member:GetGUIDLow()
+            profile.guid = guid
+            profile.isBot = isPlayerbot(member)
+            profile.isSelf = (member == player)
+            profile.llmEnabled = llmEnabledBots[guid] == true
+            if profile.isBot then
+                profile.botGuid = guid
+            end
+            members[#members + 1] = profile
+        end
+    end
+    return { player = player:GetName(), inGroup = group ~= nil, members = members }
 end)

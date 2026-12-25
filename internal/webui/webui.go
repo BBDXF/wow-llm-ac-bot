@@ -100,6 +100,8 @@ func New(store *config.Store, log *eventlog.Log, b Bridge, username, password st
 	mux.HandleFunc("/api/config/full", s.handleConfigFull)
 	mux.HandleFunc("/api/logs", s.handleLogs)
 	mux.HandleFunc("/api/status", s.handleStatus)
+	mux.HandleFunc("/api/chat/say", s.handleChatSay)
+	mux.HandleFunc("/api/chat/party", s.handleChatParty)
 	s.mux = mux
 	return s
 }

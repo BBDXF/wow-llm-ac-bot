@@ -1,0 +1,9 @@
+# downloaded models (see models/README.md)
+models/*
+!models/README.md
+!models/fetch_models.py
+# local per-user state
+client/voicemap.json
+client/wowvoice.yaml
+__pycache__/
+*.pyc
