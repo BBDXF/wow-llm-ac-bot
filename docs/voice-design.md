@@ -72,7 +72,14 @@
 1. **Lua 新增 RPC `player.say`**(`lua_scripts/llm_bridge_bot.lua`):参数 `{player, text, channel, bot?}`。
    - 按名字找到该真人玩家和他的队伍;`channel=party` 时对组内每个启用 LLM 的 bot 发出与第 20 号钩子**完全相同**的 `bot.event.party`;`channel=whisper` 时对指定 bot 发出 `bot.event.chat`。
    - 把现有两个钩子里的"分发"逻辑抽成共用函数,钩子和 RPC 都调它,保证行为一致(`addressed` 判定、原生聊天抑制、`!llm` 命令等都不重复实现)。
-   - 可选回显:用 `SendBroadcastMessage` 给该玩家(以及组内其他真人)显示一行「[语音] 名字:文本」,让队友也看得到。**[未验证]** 该回显能否在聊天窗口里按预期显示。
+   - **回显(必选,默认开,不提供关闭)**:语音/文字不能脱离游戏本体,所以每一句都必须作为**一条真正的游戏聊天消息**出现在游戏聊天框里。
+     做法是 ALE 已有的 `Unit:SendChatMessageToPlayer(type, lang, msg, targetPlayer)`(`mod-ale` 源码 `UnitMethods.h` 确认存在,会构造并发送聊天数据包,不需要改 C++):
+     - **组队**:对队伍里**每个真人成员(包括说话人自己)**,以说话人为发送者发一条 `CHAT_MSG_PARTY` 消息。在每个人的客户端里,它和该玩家亲手在小队频道里打出的字完全一样,所以 **WIM / Prat / ElvUI 等聊天插件会照常处理**(队伍窗口、历史、时间戳),其他真人队友也能看到。bot 不是客户端,不需要发。
+     - **私聊**:给说话人发一条 `CHAT_MSG_WHISPER_INFORM`(显示为「发送给 [某 bot]:……」,发送者填被私聊的 bot,与核心 `Player::Whisper` 的做法一致),WIM 会为这个 bot 开/复用私聊窗口。
+     - `lang` 用 `LANG_UNIVERSAL`(0),避免出现"说的是兽人语"之类的语言处理。
+     - 这些合成的数据包**不会再触发聊天钩子**,所以不会和下面的分发重复;分发给 bot 仍由 `player.say` 自己调用共用函数完成。
+     - **[未验证]** 该调用在真实服务器上的表现(消息类型常量、发送者/接收者参数顺序、被 WIM 识别为小队/私聊的程度)都需要联调;消息类型编号(`CHAT_MSG_PARTY=2`、`CHAT_MSG_WHISPER_INFORM=9`)是按 AzerothCore 枚举写的,联调时核对。
+     - **回显失败时的处理**:返回错误给调用方,**同时不分发给 bot**(保证"游戏里看得见 = bot 听得到",二者一致)。
 2. **网关新增接口 `POST /api/voice/say`**(`internal/webui`,沿用控制台登录):`{player, text, channel, bot}` → `bridge.Call("player.say", …)`。输入过滤(`bot.require_cjk`、`bot.block_commands`、`bot.extra_commands`)仍由现有 `HandlePartyEvent` / `HandleChatEvent` 负责,不在这里重复。
 3. `wowvoice` 只需要对这个接口发一个 HTTP 请求。
 
@@ -90,7 +97,6 @@
 
 - Lua 新增的 RPC 没有在真实服务器上跑过 **[未验证]**:`GetPlayerByName`、`player:GetGroup()` 等 ALE API 的行为需要联调。
 - 联调前的**兜底**:网关侧直接调用现有 `HandlePartyEvent` / `HandleChatEvent`,发给所有启用 LLM 的 bot(不区分队伍)。精度差一些,但不依赖 Lua 改动,可用来先验证 `wowvoice` → 网关这一段。
-- 其他真人看不到语音文字,除非开启回显。
 
 ## 5. 朗读(仅 `full`)
 
@@ -410,7 +416,7 @@ target:
 ### 12.7 窗口与游戏里的聊天
 
 - bot 的回复仍会像现在一样出现在游戏聊天窗口里(网关走 `bot.say`),窗口是**额外**的聊天界面,不是替代。如果同时盯着游戏和窗口会看到两份;可以在窗口里关掉「在游戏里也显示」之类的选项属于后续优化,第一版不做。
-- 你通过窗口发出的话,默认**不会**出现在游戏聊天框里(除非开启 §4.2 的回显)。
+- 你通过 `wowvoice` 发出的话,**一定会**作为游戏聊天消息出现在游戏聊天框里(§4.2 回显,必选)。
 
 
 ## 13. 实施顺序
